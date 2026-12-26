@@ -296,15 +296,18 @@
         ];
 
         const getColorHexFromName = value => {
-            const name = String(value || '').toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, '').trim();
+            const name = String(value || '').toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[_-]/g, ' ').replace(/\s+/g, ' ').trim();
             const namedColors = [
                 [['أسود','اسود','black'], '#111111'], [['أبيض','ابيض','white'], '#f5f5f5'],
                 [['أحمر','احمر','red'], '#dc2626'], [['نبيتي','خمري','burgundy','maroon'], '#800020'],
+                [['baby blue'], '#89cff0'], [['sky blue'], '#87ceeb'], [['light blue'], '#add8e6'], [['royal blue'], '#4169e1'], [['navy blue','أزرق كحلي'], '#172554'], [['dark blue'], '#00008b'],
                 [['أزرق','ازرق','blue'], '#2563eb'], [['كحلي','navy'], '#172554'], [['سماوي','تركواز','turquoise','cyan'], '#06b6d4'],
+                [['mint green'], '#98ff98'], [['forest green'], '#228b22'], [['dark green'], '#006400'], [['light green'], '#90ee90'],
                 [['أخضر','اخضر','green'], '#16a34a'], [['زيتي','olive'], '#556b2f'],
                 [['أصفر','اصفر','yellow'], '#eab308'], [['برتقالي','orange'], '#f97316'],
-                [['بني','brown'], '#78350f'], [['بيج','beige'], '#d6c3a1'],
-                [['رمادي','رصاصي','gray','grey'], '#808080'], [['وردي','pink'], '#ec4899'],
+                [['بني','brown'], '#78350f'], [['بيج','beige','cream','ivory','off white'], '#d6c3a1'],
+                [['charcoal'], '#36454f'], [['dark gray','dark grey'], '#555555'], [['light gray','light grey'], '#d3d3d3'], [['رمادي','رصاصي','gray','grey'], '#808080'],
+                [['hot pink'], '#ff69b4'], [['light pink'], '#ffb6c1'], [['وردي','pink'], '#ec4899'],
                 [['موف','بنفسجي','purple','violet'], '#8b5cf6'], [['ذهبي','gold'], '#d4af37'], [['فضي','silver'], '#c0c0c0']
             ];
             return namedColors.find(([names]) => names.some(colorName => name === colorName || name.includes(colorName)))?.[1] || '';
