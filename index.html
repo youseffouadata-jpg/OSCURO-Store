@@ -549,8 +549,9 @@
                 setTimeout(() => printWindow.print(), 350);
             };
 
-            const productGallery = selectedProduct?.colors?.[selectedColorIndex]?.images?.length
-                ? selectedProduct.colors[selectedColorIndex].images : (selectedProduct?.images || []);
+            const selectedProductColor = selectedProduct?.colors?.[selectedColorIndex] || null;
+            const productGallery = selectedProductColor?.images?.length
+                ? selectedProductColor.images : (selectedProduct?.images || []);
 
             useEffect(() => {
                 if (!selectedProduct || productGallery.length < 2) return;
@@ -960,16 +961,17 @@
                 }
             };
 
-            const addToCart = (product, selectedSize = null) => {
+            const addToCart = (product, selectedSize = null, selectedColor = null) => {
                 const sizeToUse = selectedSize || (product.sizes && product.sizes[0]) || 'L';
-                const existing = cart.find(item => item.product.id === product.id && item.size === sizeToUse);
+                const colorToUse = selectedColor || product.colors?.[0]?.name || null;
+                const existing = cart.find(item => item.product.id === product.id && item.size === sizeToUse && (item.color || null) === colorToUse);
                 const pricedProduct = {...product, ...getProductPricing(product)};
                 
                 if (existing) {
-                    setCart(cart.map(item => item.product.id === product.id && item.size === sizeToUse 
+                    setCart(cart.map(item => item.product.id === product.id && item.size === sizeToUse && (item.color || null) === colorToUse
                         ? { ...item, qty: item.qty + 1 } : item));
                 } else {
-                    setCart([...cart, { product:pricedProduct, size: sizeToUse, qty: 1 }]);
+                    setCart([...cart, { product:pricedProduct, size: sizeToUse, color:colorToUse, qty: 1 }]);
                 }
                 setIsCartOpen(true);
             };
@@ -1501,7 +1503,7 @@
                                             {shippingPrint.mode==='shipping'&&<div className="label-block text-center"><svg ref={barcodeRef} className="label-barcode mx-auto"/><div dir="ltr" className="text-[9px]">{shippingPrint.barcodeValue || shippingLabel.trackingCode || shippingLabel.orderId || 'رقم الطلب'}</div></div>}
                                             {shippingPrint.mode==='qr'&&<div className="label-block text-center">{qrDataUrl?<img className="label-qr mx-auto" src={qrDataUrl} alt="QR"/>:<div className="py-10 text-zinc-500">اكتب النص أو الرابط لإنشاء QR</div>}<div dir="ltr" className="break-all text-[9px]">{shippingPrint.qrValue}</div></div>}
                                             {shippingPrint.mode==='text'&&<div className="label-block whitespace-pre-wrap break-words text-center text-lg font-bold">{shippingPrint.freeText || 'النص الحر يظهر هنا'}</div>}
-                                            {shippingPrint.mode==='shipping'&&(()=>{const order=orders.find(item=>String(item.id)===String(shippingLabel.orderId));return order?.items?.length?<div className="label-items"><b>محتويات الطلب</b>{order.items.map((item,index)=><div key={index}>{item.product?.title || item.title} — {item.qty} قطعة {item.size?`(مقاس ${item.size})`:''}</div>)}</div>:null;})()}
+                                            {shippingPrint.mode==='shipping'&&(()=>{const order=orders.find(item=>String(item.id)===String(shippingLabel.orderId));return order?.items?.length?<div className="label-items"><b>محتويات الطلب</b>{order.items.map((item,index)=><div key={index}>{item.product?.title || item.title} — {item.qty} قطعة {item.size?`(مقاس ${item.size})`:''}{item.color?` (لون ${item.color})`:''}</div>)}</div>:null;})()}
                                             {shippingPrint.mode==='shipping'&&<div className="label-footer"><span>عدد الطرود: {shippingLabel.packageCount || 1}</span><span>{shippingLabel.trackingCode?`تتبع: ${shippingLabel.trackingCode}`:''}</span><span>{shippingLabel.orderId || 'شحن يدوي'}</span></div>}
                                         </article></div></div>
                                     </section>
@@ -1562,10 +1564,10 @@
                                                             {ord.items.map((it, i) => (
                                                                 <div key={i} className="flex items-center justify-between text-xs border-b border-zinc-800/40 pb-2">
                                                                     <div className="flex items-center gap-3">
-                                                                        <img src={it.product.images[0]} className="w-10 h-10 object-cover rounded-md" />
+                                                                        <img src={it.product.colors?.find(color=>color.name===it.color)?.images?.[0] || it.product.images[0]} className="w-10 h-10 object-cover rounded-md" />
                                                                         <div>
                                                                             <p className="font-bold text-white">{it.product.title}</p>
-                                                                            <p className="text-zinc-500">مقاس: {it.size} | كمية: {it.qty}</p>
+                                                                            <p className="text-zinc-500">مقاس: {it.size}{it.color?` | لون: ${it.color}`:''} | كمية: {it.qty}</p>
                                                                         </div>
                                                                     </div>
                                                                     <span className="font-bold text-brandYellow">{it.product.price * it.qty} ج.م</span>
@@ -1923,7 +1925,7 @@
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-2">
                                     <div className="space-y-3">
                                         <div className="aspect-[4/5] bg-zinc-900 rounded-2xl overflow-hidden border border-zinc-800 relative">
-                                            {productGallery.length > 0 && <img src={productGallery[selectedImageIndex % productGallery.length]} className="w-full h-full object-cover" alt={selectedProduct.title} />}
+                                            {productGallery.length > 0 && <img key={`${selectedProduct.id}-${selectedColorIndex}-${productGallery[selectedImageIndex % productGallery.length]}`} src={productGallery[selectedImageIndex % productGallery.length]} className="w-full h-full object-cover transition-opacity duration-200" alt={`${selectedProduct.title}${selectedProductColor?.name?` — ${selectedProductColor.name}`:''}`} />}
                                             {productGallery.length > 1 && <>
                                                 <button onClick={() => setSelectedImageIndex(i => (i - 1 + productGallery.length) % productGallery.length)} className="absolute right-3 top-1/2 -translate-y-1/2 bg-black/70 text-brandYellow rounded-full w-10 h-10 text-2xl" aria-label="الصورة السابقة">‹</button>
                                                 <button onClick={() => setSelectedImageIndex(i => (i + 1) % productGallery.length)} className="absolute left-3 top-1/2 -translate-y-1/2 bg-black/70 text-brandYellow rounded-full w-10 h-10 text-2xl" aria-label="الصورة التالية">›</button>
@@ -1947,17 +1949,17 @@
                                             <p className="text-zinc-400 text-xs mt-3 leading-relaxed">{selectedProduct.description}</p>
                                             {selectedProduct.usageNote && <div className="mt-4 rounded-xl border border-amber-700/40 bg-amber-950/30 p-3"><p className="mb-1 text-xs font-extrabold text-amber-300">تنبيه الاستخدام</p><p className="text-xs leading-relaxed text-amber-100">{selectedProduct.usageNote}</p></div>}
 
-                                            {selectedProduct.colors?.length > 0 && <div className="mt-4"><label className="block text-xs font-bold text-zinc-300 mb-2">اللون: {selectedProduct.colors[selectedColorIndex]?.name}</label><div className="flex gap-2 flex-wrap">{selectedProduct.colors.map((color,index)=><button key={`${color.name}-${index}`} onClick={()=>{setSelectedColorIndex(index);setSelectedImageIndex(0);}} title={color.name} aria-label={`اختر لون ${color.name}`} className={`w-9 h-9 rounded-full border-2 ${selectedColorIndex===index?'border-brandYellow scale-110':'border-zinc-600'}`} style={{backgroundColor:color.hex}}/>)}</div></div>}
+                                            {selectedProduct.colors?.length > 0 && <div className="mt-4 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3"><label className="mb-2 block text-xs font-bold text-zinc-200">اختر اللون: <span className="text-brandYellow">{selectedProductColor?.name}</span></label><div className="flex flex-wrap gap-2">{selectedProduct.colors.map((color,index)=><button type="button" key={`${color.name}-${index}`} onClick={()=>{setSelectedColorIndex(index);setSelectedImageIndex(0);}} title={color.name} aria-label={`اختر لون ${color.name}`} aria-pressed={selectedColorIndex===index} className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition ${selectedColorIndex===index?'border-brandYellow bg-brandYellow/10 text-white ring-1 ring-brandYellow/60':'border-zinc-700 bg-black text-zinc-300 hover:border-zinc-500'}`}><span className="h-4 w-4 shrink-0 rounded-full border border-white/40" style={{backgroundColor:color.hex}}/><span>{color.name}</span>{selectedColorIndex===index&&<span className="text-brandYellow">✓</span>}</button>)}</div>{selectedProductColor?.images?.length===0&&<p className="mt-2 text-[10px] text-zinc-500">لا توجد صور مخصصة لهذا اللون؛ الصور العامة للمنتج معروضة.</p>}</div>}
 
                                             {/* Size Picker */}
                                             {selectedProduct.sizes && (
                                                 <div className="mt-4">
-                                                    <label className="block text-xs font-bold text-zinc-300 mb-2">اختر المقاس:</label>
+                                                    <label className="block text-xs font-bold text-zinc-300 mb-2">اختر المقاس{selectedProductColor?` — اللون المحدد: ${selectedProductColor.name}`:''}:</label>
                                                     <div className="flex gap-2 flex-wrap">
                                                         {selectedProduct.sizes.map(sz => (
                                                             <button 
                                                                 key={sz}
-                                                                onClick={() => addToCart(selectedProduct, sz)}
+                                                                onClick={() => addToCart(selectedProduct, sz, selectedProductColor?.name || null)}
                                                                 className="px-3.5 py-1.5 bg-zinc-900 hover:bg-brandYellow hover:text-black border border-zinc-800 rounded-xl text-xs font-bold text-white transition"
                                                             >
                                                                 <span className="block">{sz}</span>
@@ -1971,7 +1973,7 @@
 
                                         <button 
                                             onClick={() => {
-                                                addToCart(selectedProduct);
+                                                addToCart(selectedProduct, null, selectedProductColor?.name || null);
                                                 setSelectedProduct(null);
                                             }}
                                             className="w-full bg-brandYellow hover:bg-yellow-400 text-black font-extrabold py-3.5 rounded-xl transition text-sm flex items-center justify-center gap-2 shadow-lg shadow-brandYellow/10"
@@ -2023,10 +2025,10 @@
                                         ) : (
                                             cart.map((item, idx) => (
                                                 <div key={idx} className="py-3 flex gap-3 items-center">
-                                                    <img src={item.product.images[0]} className="w-14 h-16 object-cover rounded-xl bg-zinc-900 shrink-0" />
+                                                    <img src={item.product.colors?.find(color=>color.name===item.color)?.images?.[0] || item.product.images[0]} className="w-14 h-16 object-cover rounded-xl bg-zinc-900 shrink-0" />
                                                     <div className="flex-1">
                                                         <h4 className="text-xs font-bold text-white line-clamp-1">{item.product.title}</h4>
-                                                        <span className="text-[10px] text-zinc-400">مقاس: {item.size}</span>
+                                                        <span className="text-[10px] text-zinc-400">مقاس: {item.size}{item.color?` · اللون: ${item.color}`:''}</span>
                                                         <p className="text-brandYellow text-xs font-extrabold mt-0.5">{item.product.price} ج.م</p>
                                                         <div className="flex items-center gap-2 mt-1">
                                                             <button onClick={() => updateCartQty(idx, -1)} className="bg-zinc-800 px-2 rounded text-xs text-white">-</button>
