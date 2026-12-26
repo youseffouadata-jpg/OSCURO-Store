@@ -71,6 +71,8 @@
             100% { transform: translate3d(-100%, 0, 0); }
         }
         button, input, select, textarea { touch-action: manipulation; }
+        .hero-banner { min-height: var(--hero-mobile-height, 380px); }
+        @media (min-width: 640px) { .hero-banner { min-height: var(--hero-desktop-height, 460px); } }
         @media (max-width: 640px) {
             input:not([type="checkbox"]):not([type="color"]):not([type="file"]), select, textarea { font-size: 16px !important; }
             .ticker { animation-duration: 32s; }
@@ -78,6 +80,13 @@
         }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+        }
+        @page { size: 100mm 150mm; margin: 0; }
+        @media print {
+            body * { visibility: hidden !important; }
+            .shipping-label-print, .shipping-label-print * { visibility: visible !important; }
+            .shipping-label-print { display: block !important; position: fixed; inset: 0 auto auto 0; width: 100mm; min-height: 150mm; box-sizing: border-box; padding: 6mm; margin: 0; color: #111 !important; background: #fff !important; border: 1px solid #111 !important; border-radius: 0 !important; box-shadow: none !important; }
+            .no-print { display: none !important; }
         }
     </style>
 </head>
@@ -227,6 +236,10 @@
                 title: "OSCURO WINTER COLLECTION",
                 subtitle: "أناقة الشتاء الفاخرة وخامات دافئة مصممة لكل المقاسات العادية والمقاسات الخاصة.",
                 btnText: "تسوق الأحدث الآن",
+                heightMobile: 380,
+                heightDesktop: 460,
+                contrast: 100,
+                fit: "cover",
                 bgImg: "https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1600&q=80"
             },
             {
@@ -235,6 +248,10 @@
                 title: "OVERSIZED & PUFFER JACKETS",
                 subtitle: "جاكيتات بفر وهوديز ميلتون ثقيلة بخامات قطنية 100% وتفاصيل متقنة.",
                 btnText: "استعرض الجاكيتات",
+                heightMobile: 380,
+                heightDesktop: 460,
+                contrast: 100,
+                fit: "cover",
                 bgImg: "https://images.unsplash.com/photo-1516826957135-700dedea698c?auto=format&fit=crop&w=1600&q=80"
             }
         ];
@@ -360,6 +377,8 @@
                 notes: ''
             });
             const [createdOrder, setCreatedOrder] = useState(null);
+            const [selectedLabelOrderId, setSelectedLabelOrderId] = useState('');
+            const [shippingLabel, setShippingLabel] = useState({recipientName:'',phone:'',altPhone:'',city:'',address:'',notes:'',orderId:'',trackingCode:'',senderName:'OSCURO STORE',packageCount:'1'});
 
             // Auto Banner Slider Loop
             useEffect(() => {
@@ -372,6 +391,13 @@
                 const timer = setInterval(() => setPricingClock(Date.now()), 30000);
                 return () => clearInterval(timer);
             }, []);
+
+            useEffect(() => {
+                if (!selectedLabelOrderId) return;
+                const order = orders.find(item => String(item.id) === String(selectedLabelOrderId));
+                if (!order) return;
+                setShippingLabel(prev => ({...prev, orderId:String(order.id), recipientName:order.customer?.fullName || '', phone:order.customer?.phone || '', altPhone:order.customer?.altPhone || '', city:order.customer?.city || '', address:order.customer?.address || '', notes:order.customer?.notes || ''}));
+            }, [selectedLabelOrderId, orders]);
 
             const productGallery = selectedProduct?.colors?.[selectedColorIndex]?.images?.length
                 ? selectedProduct.colors[selectedColorIndex].images : (selectedProduct?.images || []);
@@ -889,7 +915,7 @@
 
                     {/* 2. MAIN HEADER NAV */}
                     <header className="sticky top-0 z-40 bg-brandBlack/95 backdrop-blur-md border-b border-brandBorder px-4 lg:px-10 py-3.5 flex items-center justify-between">
-                        <div className="flex items-center gap-8">
+                        <div className="flex min-w-0 items-center gap-2 sm:gap-8">
                             {/* Logo */}
                             <div 
                                 className="cursor-pointer flex items-center gap-2 group" 
@@ -917,14 +943,14 @@
                         </div>
 
                         {/* Search & Actions Header */}
-                        <div className="flex items-center gap-3">
-                            <button onClick={() => { setAuthMode('login'); setAdminError(''); setShowAdminLogin(true); }} className="p-2.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-brandYellow rounded-full border border-zinc-800 transition" title="حسابي">
+                        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+                            <button onClick={() => { setAuthMode('login'); setAdminError(''); setShowAdminLogin(true); }} className="p-2 sm:p-2.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-brandYellow rounded-full border border-zinc-800 transition" title="حسابي">
                                 <Icon name="user" className="w-4 h-4" />
                             </button>
                             {/* Search Button */}
                             <button 
                                 onClick={() => setIsSearchOpen(true)}
-                                className="p-2.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-brandYellow rounded-full border border-zinc-800 transition"
+                                className="p-2 sm:p-2.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-brandYellow rounded-full border border-zinc-800 transition"
                                 title="بحث عن منتج"
                             >
                                 <Icon name="search" className="w-4 h-4" />
@@ -984,6 +1010,7 @@
                                     )}
                                 </button>
                                 <button onClick={()=>setAdminTab('offers')} className={`px-3 py-1 rounded-md transition ${adminTab==='offers'?'bg-brandYellow text-black font-extrabold':'text-zinc-400 hover:text-white'}`}>العروض</button>
+                                <button onClick={()=>setAdminTab('shipping')} className={`px-3 py-1 rounded-md transition ${adminTab==='shipping'?'bg-brandYellow text-black font-extrabold':'text-zinc-400 hover:text-white'}`}>بوليصة الشحن</button>
                                 <button
                                     onClick={() => setAdminTab('settings')}
                                     className={`px-3 py-1 rounded-md transition ${adminTab === 'settings' ? 'bg-brandYellow text-black font-extrabold' : 'text-zinc-400 hover:text-white'}`}
@@ -1230,6 +1257,25 @@
                                         </form>
                                         <div className="space-y-3">{offers.length===0?<p className="rounded-2xl border border-zinc-800 bg-brandCard p-6 text-center text-sm text-zinc-400">مافيش عروض مضافة لسه.</p>:offers.map(offer=><article key={offer.id} className="flex flex-col gap-3 rounded-2xl border border-zinc-800 bg-brandCard p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><b className="text-white">{offer.name}</b><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${offer.enabled?'bg-green-950 text-green-300':'bg-zinc-800 text-zinc-400'}`}>{offer.enabled?'مفعّل':'متوقف'}</span></div><p className="mt-1 text-xs text-zinc-400">{offer.scope==='all'?'كل المنتجات':offer.scope==='category'?`قسم ${offer.category}`:`منتج: ${products.find(product=>String(product.id)===String(offer.productId))?.title || 'غير متاح'}`} · {offer.scope==='product'?`سعر بعد الخصم ${offer.finalPrice} ج.م`:`خصم ${offer.discountPercent}%`}</p><p className="mt-1 text-[10px] text-zinc-500">من {new Date(offer.startsAt).toLocaleString('ar-EG')} إلى {new Date(offer.endsAt).toLocaleString('ar-EG')}</p></div><div className="flex flex-wrap gap-2"><button onClick={()=>toggleCampaign(offer.id)} className="rounded-lg border border-zinc-700 px-3 py-2 text-xs">{offer.enabled?'إيقاف':'تفعيل'}</button><button onClick={()=>startEditOffer(offer)} className="rounded-lg border border-brandYellow/50 px-3 py-2 text-xs text-brandYellow">تعديل</button><button onClick={()=>deleteCampaign(offer.id)} className="rounded-lg border border-red-900 px-3 py-2 text-xs text-red-300">حذف</button></div></article>)}</div>
                                     </section>
+                                ) : adminTab === 'shipping' ? (
+                                    <section className="grid gap-5 xl:grid-cols-2">
+                                        <div className="space-y-4 rounded-2xl border border-brandBorder bg-brandCard p-4 sm:p-6">
+                                            <div><h2 className="text-xl font-black text-brandYellow">إنشاء بوليصة الشحن</h2><p className="mt-1 text-xs text-zinc-400">اختار طلب محفوظ لملء البيانات تلقائيًا، أو اكتبها يدويًا.</p></div>
+                                            <label className="block text-xs text-zinc-300">بيانات من طلب مسجل<select value={selectedLabelOrderId} onChange={e=>{setSelectedLabelOrderId(e.target.value);if(!e.target.value)setShippingLabel(prev=>({...prev,orderId:''}));}} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"><option value="">إدخال يدوي</option>{orders.map(order=><option key={order.id} value={order.id}>{order.id} — {order.customer?.fullName || 'عميل'} — {order.customer?.phone || ''}</option>)}</select></label>
+                                            <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs text-zinc-300">اسم المستلم<input value={shippingLabel.recipientName} onChange={e=>setShippingLabel(prev=>({...prev,recipientName:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label><label className="text-xs text-zinc-300">رقم الهاتف<input type="tel" dir="ltr" value={shippingLabel.phone} onChange={e=>setShippingLabel(prev=>({...prev,phone:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label><label className="text-xs text-zinc-300">رقم بديل<input type="tel" dir="ltr" value={shippingLabel.altPhone} onChange={e=>setShippingLabel(prev=>({...prev,altPhone:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label><label className="text-xs text-zinc-300">المحافظة / المدينة<input value={shippingLabel.city} onChange={e=>setShippingLabel(prev=>({...prev,city:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label></div>
+                                            <label className="block text-xs text-zinc-300">العنوان بالتفصيل<textarea rows="3" value={shippingLabel.address} onChange={e=>setShippingLabel(prev=>({...prev,address:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label>
+                                            <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs text-zinc-300">اسم المتجر / المرسل<input value={shippingLabel.senderName} onChange={e=>setShippingLabel(prev=>({...prev,senderName:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label><label className="text-xs text-zinc-300">عدد الطرود<input type="number" min="1" value={shippingLabel.packageCount} onChange={e=>setShippingLabel(prev=>({...prev,packageCount:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label><label className="text-xs text-zinc-300">رقم التتبع (اختياري)<input dir="ltr" value={shippingLabel.trackingCode} onChange={e=>setShippingLabel(prev=>({...prev,trackingCode:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label></div>
+                                            <label className="block text-xs text-zinc-300">ملاحظات التوصيل<textarea rows="2" value={shippingLabel.notes} onChange={e=>setShippingLabel(prev=>({...prev,notes:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label>
+                                            <button type="button" onClick={()=>{if(!shippingLabel.recipientName.trim()||!shippingLabel.phone.trim()||!shippingLabel.address.trim()){alert('أدخل اسم المستلم ورقم الهاتف والعنوان قبل الطباعة.');return;}window.print();}} className="no-print w-full rounded-xl bg-brandYellow px-5 py-3 font-extrabold text-black">طباعة / حفظ البوليصة PDF</button>
+                                        </div>
+                                        <article className="shipping-label-print self-start rounded-xl border-2 border-zinc-300 bg-white p-5 text-black shadow-xl">
+                                            <div className="flex items-start justify-between gap-3 border-b-2 border-black pb-3"><div><p className="text-xl font-black">{shippingLabel.senderName || 'OSCURO STORE'}</p><p className="mt-1 text-[10px]">بوليصة شحن</p></div><div className="text-left text-xs"><b>رقم الطلب</b><p className="mt-1 text-base font-black">{shippingLabel.orderId || '—'}</p></div></div>
+                                            <div className="space-y-3 py-4 text-sm"><div><b className="block text-[10px] text-zinc-500">المستلم</b><p className="font-extrabold">{shippingLabel.recipientName || 'اسم العميل'}</p></div><div><b className="block text-[10px] text-zinc-500">الهاتف</b><p dir="ltr" className="text-right font-bold">{shippingLabel.phone || '—'}{shippingLabel.altPhone ? ` / ${shippingLabel.altPhone}` : ''}</p></div><div><b className="block text-[10px] text-zinc-500">المحافظة</b><p>{shippingLabel.city || '—'}</p></div><div><b className="block text-[10px] text-zinc-500">العنوان</b><p className="whitespace-pre-wrap font-bold">{shippingLabel.address || 'العنوان بالتفصيل'}</p></div>{shippingLabel.notes&&<div><b className="block text-[10px] text-zinc-500">ملاحظات</b><p>{shippingLabel.notes}</p></div>}</div>
+                                            {(()=>{const order=orders.find(item=>String(item.id)===String(shippingLabel.orderId));return order?.items?.length?<div className="border-t border-zinc-300 pt-3"><b className="text-xs">محتويات الطلب</b>{order.items.map((item,index)=><p key={index} className="mt-1 text-xs">{item.product?.title} — {item.qty} قطعة (مقاس {item.size})</p>)}</div>:null;})()}
+                                            <div className="mt-4 flex flex-wrap justify-between gap-2 border-t-2 border-black pt-3 text-xs font-bold"><span>عدد الطرود: {shippingLabel.packageCount || 1}</span><span>{shippingLabel.orderId || 'شحن يدوي'}</span>{shippingLabel.trackingCode&&<span dir="ltr">تتبع: {shippingLabel.trackingCode}</span>}</div>
+                                            <p className="mt-5 border-t border-zinc-300 pt-2 text-center text-[9px] text-zinc-500">يرجى التواصل مع المستلم قبل التسليم</p>
+                                        </article>
+                                    </section>
                                 ) : adminTab === 'orders' ? (
                                     /* Orders Tab */
                                     <div className="space-y-6">
@@ -1321,8 +1367,8 @@
                                             <button onClick={()=>setSiteNotice({visible:false,text:''})} className="text-red-400 text-sm">مسح التنبيه</button>
                                         </section>
                                         <section className="bg-brandCard p-5 sm:p-7 rounded-2xl border border-brandBorder space-y-4 xl:col-span-2">
-                                            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black text-brandYellow">البانر الرئيسي</h2><p className="text-xs text-zinc-400 mt-1">عدّل النصوص ورابط صورة كل شريحة، أو أضف واحذف شرائح.</p></div><button onClick={()=>setHeroSlides(prev=>[...prev,{id:Date.now(),badge:'عرض جديد',title:'عنوان البانر',subtitle:'وصف قصير',btnText:'تسوق الآن',bgImg:''}])} className="bg-brandYellow text-black rounded-xl px-4 py-2 font-bold">إضافة شريحة</button></div>
-                                            {heroSlides.map((slide,index)=><div key={slide.id || index} className="grid gap-2 sm:grid-cols-2 bg-zinc-900 border border-zinc-800 rounded-xl p-3"><div className="sm:col-span-2 flex justify-between"><b>الشريحة {index+1}</b><button disabled={heroSlides.length<2} onClick={()=>{setHeroSlides(prev=>prev.filter((_,i)=>i!==index));setActiveSlide(0);}} className="text-red-400 disabled:opacity-30">حذف</button></div>{[['badge','الشارة'],['title','العنوان'],['subtitle','الوصف'],['btnText','نص الزر'],['bgImg','رابط صورة البانر (اختياري)']].map(([key,label])=><label key={key} className="text-[11px] text-zinc-400">{label}<input value={slide[key] || ''} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,[key]:e.target.value}:item))} className="mt-1 w-full bg-black border border-zinc-700 rounded-lg p-2 text-white"/></label>)}<div className="sm:col-span-2 flex flex-wrap items-center gap-3"><label className="cursor-pointer inline-flex items-center justify-center rounded-lg bg-brandYellow text-black font-bold px-4 py-2">{bannerUploadIndex===index?'جارٍ رفع الصورة...':'اختيار صورة من الجهاز'}<input type="file" accept="image/*" onChange={e=>handleBannerUpload(e,index)} disabled={bannerUploadIndex===index} className="hidden"/></label>{slide.bgImg && <img src={slide.bgImg} alt={`معاينة بانر ${index+1}`} className="h-14 w-24 object-cover rounded-lg border border-zinc-700"/>}</div></div>)}
+                                            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black text-brandYellow">البانر الرئيسي</h2><p className="text-xs text-zinc-400 mt-1">الصورة ممكن تترفع من الجهاز، وتقدر تضبط ارتفاعها وتباينها لكل شاشة.</p></div><button onClick={()=>setHeroSlides(prev=>[...prev,{id:Date.now(),badge:'عرض جديد',title:'عنوان البانر',subtitle:'وصف قصير',btnText:'تسوق الآن',heightMobile:380,heightDesktop:460,contrast:100,fit:'cover',bgImg:''}])} className="bg-brandYellow text-black rounded-xl px-4 py-2 font-bold">إضافة شريحة</button></div>
+                                            {heroSlides.map((slide,index)=><div key={slide.id || index} className="grid gap-2 sm:grid-cols-2 bg-zinc-900 border border-zinc-800 rounded-xl p-3"><div className="sm:col-span-2 flex justify-between"><b>الشريحة {index+1}</b><button disabled={heroSlides.length<2} onClick={()=>{setHeroSlides(prev=>prev.filter((_,i)=>i!==index));setActiveSlide(0);}} className="text-red-400 disabled:opacity-30">حذف</button></div>{[['badge','الشارة'],['title','العنوان'],['subtitle','الوصف'],['btnText','نص الزر'],['bgImg','رابط صورة البانر (اختياري)']].map(([key,label])=><label key={key} className="text-[11px] text-zinc-400">{label}<input value={slide[key] || ''} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,[key]:e.target.value}:item))} className="mt-1 w-full bg-black border border-zinc-700 rounded-lg p-2 text-white"/></label>)}<label className="text-[11px] text-zinc-400">ارتفاع البانر على الموبايل (px)<input type="number" min="260" max="650" value={slide.heightMobile || 380} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,heightMobile:Math.max(260,Math.min(650,Number(e.target.value)||380))}:item))} className="mt-1 w-full bg-black border border-zinc-700 rounded-lg p-2 text-white"/></label><label className="text-[11px] text-zinc-400">ارتفاع البانر على الكمبيوتر (px)<input type="number" min="320" max="850" value={slide.heightDesktop || 460} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,heightDesktop:Math.max(320,Math.min(850,Number(e.target.value)||460))}:item))} className="mt-1 w-full bg-black border border-zinc-700 rounded-lg p-2 text-white"/></label><label className="text-[11px] text-zinc-400">تباين الصورة: {slide.contrast || 100}%<input type="range" min="50" max="180" value={slide.contrast || 100} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,contrast:Number(e.target.value)}:item))} className="mt-2 w-full accent-yellow-400"/></label><label className="text-[11px] text-zinc-400">ملاءمة الصورة<select value={slide.fit || 'cover'} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,fit:e.target.value}:item))} className="mt-1 w-full bg-black border border-zinc-700 rounded-lg p-2 text-white"><option value="cover">ملء البانر</option><option value="contain">الصورة كاملة</option></select></label><div className="sm:col-span-2 flex flex-wrap items-center gap-3"><label className="cursor-pointer inline-flex items-center justify-center rounded-lg bg-brandYellow text-black font-bold px-4 py-2">{bannerUploadIndex===index?'جارٍ رفع الصورة...':'اختيار صورة من الجهاز'}<input type="file" accept="image/*" onChange={e=>handleBannerUpload(e,index)} disabled={bannerUploadIndex===index} className="hidden"/></label>{slide.bgImg && <img src={slide.bgImg} alt={`معاينة بانر ${index+1}`} className="h-14 w-24 object-cover rounded-lg border border-zinc-700"/>}</div></div>)}
                                         </section>
                                         <section className="bg-brandCard p-5 sm:p-7 rounded-2xl border border-brandBorder space-y-3 xl:col-span-2"><h2 className="text-xl font-black text-brandYellow">إظهار وإخفاء أقسام الصفحة</h2>{[['hero','البانر الرئيسي'],['features','مميزات المتجر'],['categories','التسوق حسب القسم'],['products','قائمة المنتجات']].map(([key,label])=><label key={key} className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl p-4 cursor-pointer"><span className="font-bold text-sm">{label}</span><input type="checkbox" checked={Boolean(siteSections[key])} onChange={e=>setSiteSections(prev=>({...prev,[key]:e.target.checked}))} className="w-5 h-5 accent-yellow-400"/></label>)}</section>
                                     </div>
@@ -1333,10 +1379,10 @@
                             <div className="space-y-12">
 
                                 {/* 1. HERO SLIDER BANNER (like hummer-store.com) */}
-                    <div style={{display: siteSections.hero ? '' : 'none'}} className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-zinc-950 via-zinc-900 to-black border border-brandBorder shadow-2xl min-h-[380px] sm:min-h-[460px] flex items-center p-8 sm:p-14 glow-effect">
+                    <div style={{display: siteSections.hero ? '' : 'none', '--hero-mobile-height':`${heroSlides[activeSlide % heroSlides.length]?.heightMobile || 380}px`, '--hero-desktop-height':`${heroSlides[activeSlide % heroSlides.length]?.heightDesktop || 460}px`}} className="hero-banner relative rounded-3xl overflow-hidden bg-gradient-to-r from-zinc-950 via-zinc-900 to-black border border-brandBorder shadow-2xl flex items-center p-6 sm:p-14 glow-effect">
                                     <div 
                                         className="absolute inset-0 bg-cover bg-center transition-all duration-1000 opacity-30"
-                                        style={{ backgroundImage: `url(${heroSlides[activeSlide % heroSlides.length]?.bgImg || ''})` }}
+                                        style={{ backgroundImage: `url(${heroSlides[activeSlide % heroSlides.length]?.bgImg || ''})`, backgroundSize:heroSlides[activeSlide % heroSlides.length]?.fit || 'cover', filter:`contrast(${heroSlides[activeSlide % heroSlides.length]?.contrast || 100}%)` }}
                                     ></div>
                                     <div className="absolute inset-0 bg-gradient-to-r from-black via-black/80 to-transparent"></div>
 
