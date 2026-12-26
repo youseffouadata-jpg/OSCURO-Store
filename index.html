@@ -85,12 +85,12 @@
             : null;
         const fromDatabaseProduct = row => ({
             ...row, id: String(row.id), oldPrice: row.old_price, isNew: row.is_new,
-            sizes: row.sizes || [], images: row.images || []
+            sizes: row.sizes || [], images: row.images || [], colors: row.colors || [], sizeChart: row.size_chart || {}
         });
         const toDatabaseProduct = product => ({
             id: String(product.id), title: product.title, price: product.price, old_price: product.oldPrice || null,
             category: product.category, sizes: product.sizes || [], description: product.description || '',
-            images: product.images || [], is_new: Boolean(product.isNew), is_active: true
+            images: product.images || [], is_new: Boolean(product.isNew), colors: product.colors || [], size_chart: product.sizeChart || {}, is_active: true
         });
 
         // SVG Icons Component
@@ -293,6 +293,24 @@
                 catch (_) { return { hero: true, features: true, categories: true, products: true }; }
             });
             const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+            const defaultCategories = ['جاكيتات', 'هوديز', 'بلوفرات', 'بنطال', 'سويتشيرت'];
+            const [categories, setCategories] = useState(() => {
+                try { return JSON.parse(localStorage.getItem('oscuro_categories_v1')) || defaultCategories; } catch (_) { return defaultCategories; }
+            });
+            const [categoryInput, setCategoryInput] = useState('');
+            const [heroSlides, setHeroSlides] = useState(() => {
+                try { return JSON.parse(localStorage.getItem('oscuro_hero_v1')) || HERO_SLIDES; } catch (_) { return HERO_SLIDES; }
+            });
+            const [siteNotice, setSiteNotice] = useState(() => {
+                try { return JSON.parse(localStorage.getItem('oscuro_notice_v1')) || {visible:true, text:'🔥 عروض الشتاء: شحن مجاني للطلبات فوق 1500 ج.م | توصيل سريع لجميع المحافظات مع المعاينة قبل الاستلام | خصومات تصل إلى 35% 🔥'}; }
+                catch (_) { return {visible:true, text:'🔥 عروض الشتاء: شحن مجاني للطلبات فوق 1500 ج.م | توصيل سريع لجميع المحافظات مع المعاينة قبل الاستلام | خصومات تصل إلى 35% 🔥'}; }
+            });
+            const [selectedColorIndex, setSelectedColorIndex] = useState(0);
+            const [adminColorIndex, setAdminColorIndex] = useState(-1);
+            const [colorNameInput, setColorNameInput] = useState('');
+            const [colorHexInput, setColorHexInput] = useState('#111111');
+            const [editingProductId, setEditingProductId] = useState(null);
+            const [offerEnabled, setOfferEnabled] = useState(false);
 
             // New Product State (Admin)
             const [newProduct, setNewProduct] = useState({
@@ -301,6 +319,9 @@
                 oldPrice: '',
                 category: 'هوديز',
                 sizes: ['L', 'XL', '2XL', '3XL'],
+                sizeChart: {},
+                colors: [],
+                isNew: true,
                 description: '',
                 images: []
             });
@@ -320,30 +341,41 @@
 
             // Auto Banner Slider Loop
             useEffect(() => {
-                const interval = setInterval(() => {
-                    setActiveSlide(prev => (prev + 1) % HERO_SLIDES.length);
-                }, 6000);
+                if (heroSlides.length < 2) return;
+                const interval = setInterval(() => setActiveSlide(prev => (prev + 1) % heroSlides.length), 6000);
                 return () => clearInterval(interval);
-            }, []);
+            }, [heroSlides.length]);
+
+            const productGallery = selectedProduct?.colors?.[selectedColorIndex]?.images?.length
+                ? selectedProduct.colors[selectedColorIndex].images : (selectedProduct?.images || []);
 
             useEffect(() => {
-                if (!selectedProduct || selectedProduct.images.length < 2) return;
+                if (!selectedProduct || productGallery.length < 2) return;
                 const galleryTimer = setInterval(() => {
-                    setSelectedImageIndex(index => (index + 1) % selectedProduct.images.length);
+                    setSelectedImageIndex(index => (index + 1) % productGallery.length);
                 }, 3000);
                 return () => clearInterval(galleryTimer);
-            }, [selectedProduct]);
+            }, [selectedProduct, selectedColorIndex, productGallery.length]);
 
             const refreshPublicData = async () => {
                 if (!supabaseClient) return;
-                const [productResult, sectionResult] = await Promise.all([
+                const [productResult, sectionResult, settingsResult] = await Promise.all([
                     supabaseClient.from('products').select('*').eq('is_active', true).order('created_at', { ascending: false }),
-                    supabaseClient.from('site_sections').select('id,visible')
+                    supabaseClient.from('site_sections').select('id,visible'),
+                    supabaseClient.from('store_settings').select('settings').eq('id', 'main').maybeSingle()
                 ]);
                 if (productResult.data && productResult.data.length) setProducts(productResult.data.map(fromDatabaseProduct));
                 if (sectionResult.data && sectionResult.data.length) {
                     setSiteSections(prev => ({...prev, ...Object.fromEntries(sectionResult.data.map(row => [row.id, row.visible]))}));
                 }
+                if (settingsResult.data?.settings) applyStoreSettings(settingsResult.data.settings);
+            };
+
+            const applyStoreSettings = settings => {
+                if (settings.categories) setCategories(settings.categories);
+                if (settings.heroSlides) setHeroSlides(settings.heroSlides);
+                if (settings.notice) setSiteNotice(settings.notice);
+                if (settings.siteSections) setSiteSections(prev => ({...prev, ...settings.siteSections}));
             };
 
             const activateAuthenticatedUser = async authUser => {
@@ -416,6 +448,14 @@
             }, [siteSections, isAdmin]);
 
             useEffect(() => {
+                const settings = {categories, heroSlides, notice: siteNotice, siteSections};
+                localStorage.setItem('oscuro_categories_v1', JSON.stringify(categories));
+                localStorage.setItem('oscuro_hero_v1', JSON.stringify(heroSlides));
+                localStorage.setItem('oscuro_notice_v1', JSON.stringify(siteNotice));
+                if (supabaseClient && isAdmin) supabaseClient.from('store_settings').upsert({id:'main', settings, updated_at:new Date().toISOString()}).then(({error}) => { if (error) console.error('تعذر حفظ إعدادات المتجر', error); });
+            }, [categories, heroSlides, siteNotice, siteSections, isAdmin]);
+
+            useEffect(() => {
                 localStorage.setItem('oscuro_wishlist', JSON.stringify(wishlist));
             }, [wishlist]);
 
@@ -466,7 +506,9 @@
                         const { error } = await supabaseClient.storage.from('product-images').upload(safeName, file, {contentType: file.type, upsert: false});
                         if (error) { alert(`تعذر رفع الصورة: ${error.message}`); continue; }
                         const { data } = supabaseClient.storage.from('product-images').getPublicUrl(safeName);
-                        setNewProduct(prev => ({...prev, images: [...prev.images, data.publicUrl]}));
+                        setNewProduct(prev => adminColorIndex >= 0
+                            ? ({...prev, colors: prev.colors.map((color, index) => index === adminColorIndex ? {...color, images:[...color.images, data.publicUrl]} : color), images:[...prev.images, data.publicUrl]})
+                            : ({...prev, images: [...prev.images, data.publicUrl]}));
                     }
                     e.target.value = '';
                     return;
@@ -474,10 +516,9 @@
                 files.forEach(file => {
                     const reader = new FileReader();
                     reader.onloadend = () => {
-                        setNewProduct(prev => ({
-                            ...prev,
-                            images: [...prev.images, reader.result]
-                        }));
+                        setNewProduct(prev => adminColorIndex >= 0
+                            ? ({...prev, colors: prev.colors.map((color, index) => index === adminColorIndex ? {...color, images:[...color.images, reader.result]} : color), images:[...prev.images, reader.result]})
+                            : ({...prev, images: [...prev.images, reader.result]}));
                     };
                     reader.readAsDataURL(file);
                 });
@@ -485,10 +526,10 @@
 
             const handleAddImgUrl = () => {
                 if (newImgUrlInput.trim()) {
-                    setNewProduct(prev => ({
-                        ...prev,
-                        images: [...prev.images, newImgUrlInput.trim()]
-                    }));
+                    const image = newImgUrlInput.trim();
+                    setNewProduct(prev => adminColorIndex >= 0
+                        ? ({...prev, colors: prev.colors.map((color, index) => index === adminColorIndex ? {...color, images:[...color.images, image]} : color), images:[...prev.images, image]})
+                        : ({...prev, images: [...prev.images, image]}));
                     setNewImgUrlInput('');
                 }
             };
@@ -496,13 +537,14 @@
             const handleRemoveImage = (index) => {
                 setNewProduct(prev => ({
                     ...prev,
-                    images: prev.images.filter((_, i) => i !== index)
+                    images: prev.images.filter((_, i) => i !== index),
+                    colors: prev.colors.map(color => ({...color, images: color.images.filter(image => image !== prev.images[index])}))
                 }));
             };
 
             const handleCreateProduct = async (e) => {
                 e.preventDefault();
-                if (!newProduct.title || !newProduct.price || newProduct.images.length === 0 || newProduct.sizes.length === 0) {
+                if (!newProduct.title || !newProduct.price || (!newProduct.images.length && !newProduct.colors.some(color => color.images.length)) || newProduct.sizes.length === 0) {
                     alert('يرجى إدخال اسم المنتج وسعره وصورة واحدة على الأقل واختيار مقاس متاح.');
                     return;
                 }
@@ -511,29 +553,62 @@
                     id: supabaseClient ? crypto.randomUUID() : Date.now(),
                     title: newProduct.title,
                     price: Number(newProduct.price),
-                    oldPrice: newProduct.oldPrice ? Number(newProduct.oldPrice) : null,
+                    oldPrice: offerEnabled && newProduct.oldPrice ? Number(newProduct.oldPrice) : null,
                     category: newProduct.category,
                     sizes: newProduct.sizes,
-                    isNew: true,
+                    isNew: Boolean(newProduct.isNew),
                     description: newProduct.description,
-                    images: newProduct.images
+                    images: [...new Set([...newProduct.images, ...newProduct.colors.flatMap(color => color.images)])],
+                    colors: newProduct.colors,
+                    sizeChart: newProduct.sizeChart
                 };
 
                 if (supabaseClient) {
-                    const { data, error } = await supabaseClient.from('products').insert(toDatabaseProduct(productToAdd)).select().single();
+                    const query = editingProductId
+                        ? supabaseClient.from('products').update(toDatabaseProduct(productToAdd)).eq('id', String(editingProductId))
+                        : supabaseClient.from('products').insert(toDatabaseProduct(productToAdd));
+                    const { data, error } = await query.select().single();
                     if (error) { alert(`تعذر حفظ المنتج: ${error.message}`); return; }
-                    setProducts(prev => [fromDatabaseProduct(data), ...prev]);
-                } else setProducts(prev => [productToAdd, ...prev]);
+                    setProducts(prev => editingProductId ? prev.map(p => String(p.id) === String(editingProductId) ? fromDatabaseProduct(data) : p) : [fromDatabaseProduct(data), ...prev]);
+                } else setProducts(prev => editingProductId ? prev.map(p => String(p.id) === String(editingProductId) ? {...productToAdd, id:editingProductId} : p) : [productToAdd, ...prev]);
                 setNewProduct({
                     title: '',
                     price: '',
                     oldPrice: '',
                     category: 'هوديز',
                     sizes: ['L', 'XL', '2XL', '3XL'],
+                    sizeChart: {}, colors: [], isNew: true,
                     description: '',
                     images: []
                 });
+                setEditingProductId(null); setAdminColorIndex(-1); setOfferEnabled(false);
                 alert('تم حفظ المنتج ونشره بالمتجر بنجاح!');
+            };
+
+            const startEditProduct = product => {
+                setEditingProductId(product.id);
+                setOfferEnabled(Boolean(product.oldPrice));
+                setNewProduct({title:product.title, price:product.price, oldPrice:product.oldPrice || '', category:product.category, sizes:product.sizes || [], sizeChart:product.sizeChart || {}, colors:product.colors || [], isNew:Boolean(product.isNew), description:product.description || '', images:(product.images || []).filter(image => !(product.colors || []).some(color => color.images?.includes(image)))});
+                setAdminColorIndex(-1); setAdminTab('products'); window.scrollTo({top:0, behavior:'smooth'});
+            };
+
+            const toggleProductOffer = async product => {
+                if (!product.oldPrice) { startEditProduct(product); return; }
+                if (supabaseClient) {
+                    const {error} = await supabaseClient.from('products').update({old_price:null}).eq('id',String(product.id));
+                    if (error) { alert(`تعذر إلغاء العرض: ${error.message}`); return; }
+                }
+                setProducts(prev=>prev.map(item=>String(item.id)===String(product.id)?{...item,oldPrice:null}:item));
+            };
+
+            const addCategory = () => {
+                const name = categoryInput.trim();
+                if (!name || categories.includes(name)) return;
+                setCategories(prev => [...prev, name]); setCategoryInput('');
+            };
+            const removeCategory = name => {
+                if (products.some(product => product.category === name)) { alert('انقل المنتجات الموجودة في هذا القسم إلى قسم آخر أولًا.'); return; }
+                setCategories(prev => prev.filter(category => category !== name));
             };
 
             const handleDeleteProduct = async (id) => {
@@ -661,13 +736,13 @@
                 <div className="min-h-screen flex flex-col bg-brandBlack text-white">
 
                     {/* 1. TOP ANNOUNCEMENT TICKER BAR */}
-                    <div className="bg-brandYellow text-black font-extrabold text-xs py-1.5 px-4 flex items-center justify-between z-50 shadow-md">
+                    {siteNotice.visible && siteNotice.text && <div className="bg-brandYellow text-black font-extrabold text-xs py-1.5 px-4 flex items-center justify-between z-50 shadow-md">
                         <div className="flex items-center gap-4 text-[11px] sm:text-xs overflow-hidden">
                             <span className="bg-black text-brandYellow px-2 py-0.5 rounded font-black uppercase text-[10px] tracking-wider shrink-0">
                                 تنبيه OSCURO
                             </span>
                             <div className="ticker-wrap w-full font-bold">
-                                <span>🔥 عروض الشتاء: شحن مجاني للطلبات فوق 1500 ج.م | توصيل سريع لجميع المحافظات مع المعاينة قبل الاستلام | خصومات تصل إلى 35% 🔥</span>
+                                <span>{siteNotice.text}</span>
                             </div>
                         </div>
                         <div className="hidden md:flex items-center gap-4 text-[11px] shrink-0 font-bold">
@@ -680,7 +755,7 @@
                                 تتبع أوردرك
                             </button>
                         </div>
-                    </div>
+                    </div>}
 
                     {/* 2. MAIN HEADER NAV */}
                     <header className="sticky top-0 z-40 bg-brandBlack/95 backdrop-blur-md border-b border-brandBorder px-4 lg:px-10 py-3.5 flex items-center justify-between">
@@ -697,7 +772,7 @@
 
                             {/* Desktop Categories Links */}
                             <nav className="hidden lg:flex items-center gap-6 text-xs font-bold text-zinc-300">
-                                {['الكل', 'جاكيتات', 'هوديز', 'بلوفرات', 'بنطال', 'سويتشيرت'].map((cat) => (
+                                {['الكل', ...categories].map((cat) => (
                                     <button 
                                         key={cat}
                                         onClick={() => setActiveCategory(cat)}
@@ -754,13 +829,13 @@
 
                     {/* Admin Logged-In Top Status Bar */}
                     {isAdmin && (
-                        <div className="bg-zinc-900 border-b border-brandYellow/30 px-4 py-2 flex items-center justify-between text-xs font-semibold">
+                        <div className="bg-zinc-900 border-b border-brandYellow/30 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
                             <div className="flex items-center gap-2 text-brandYellow">
                                 <span className="w-2 h-2 rounded-full bg-brandYellow animate-ping"></span>
                                 <span>لوحة الإدارة نشطة (Admin Active)</span>
                             </div>
 
-                            <div className="flex items-center gap-4">
+                            <div className="flex items-center gap-2 max-w-full overflow-x-auto whitespace-nowrap">
                                 <button 
                                     onClick={() => setAdminTab('products')}
                                     className={`px-3 py-1 rounded-md transition ${adminTab === 'products' ? 'bg-brandYellow text-black font-extrabold' : 'text-zinc-400 hover:text-white'}`}
@@ -778,6 +853,7 @@
                                         </span>
                                     )}
                                 </button>
+                                <button onClick={()=>setAdminTab('offers')} className={`px-3 py-1 rounded-md transition ${adminTab==='offers'?'bg-brandYellow text-black font-extrabold':'text-zinc-400 hover:text-white'}`}>العروض</button>
                                 <button
                                     onClick={() => setAdminTab('settings')}
                                     className={`px-3 py-1 rounded-md transition ${adminTab === 'settings' ? 'bg-brandYellow text-black font-extrabold' : 'text-zinc-400 hover:text-white'}`}
@@ -798,7 +874,7 @@
 
                         {/* ADMIN DASHBOARD VIEW (If Logged In as Admin) */}
                         {isAdmin ? (
-                            <div className="space-y-8 bg-zinc-950 p-6 rounded-3xl border border-brandYellow/20">
+                            <div className="space-y-8 bg-zinc-950 p-4 sm:p-6 rounded-3xl border border-brandYellow/20">
                                 {adminTab === 'products' ? (
                                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                                         {/* Create New Product Form */}
@@ -823,7 +899,7 @@
 
                                                 <div className="grid grid-cols-2 gap-3">
                                                     <div>
-                                                        <label className="block text-zinc-400 mb-1">السعر الخالي (ج.م)</label>
+                                                        <label className="block text-zinc-400 mb-1">السعر الحالي (ج.م)</label>
                                                         <input 
                                                             type="number" 
                                                             required
@@ -834,16 +910,18 @@
                                                         />
                                                     </div>
                                                     <div>
-                                                        <label className="block text-zinc-400 mb-1">السعر السعر الشاطب (اختياري)</label>
+                                                        <label className="block text-zinc-400 mb-1">السعر قبل الخصم (ج.م)</label>
                                                         <input 
                                                             type="number" 
                                                             value={newProduct.oldPrice}
+                                                            disabled={!offerEnabled}
                                                             onChange={e => setNewProduct({...newProduct, oldPrice: e.target.value})}
                                                             placeholder="1600"
-                                                            className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-brandYellow"
+                                                            className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-brandYellow disabled:opacity-40"
                                                         />
                                                     </div>
                                                 </div>
+                                                <label className="flex items-center gap-2 text-zinc-300"><input type="checkbox" checked={offerEnabled} onChange={e=>setOfferEnabled(e.target.checked)} className="w-4 h-4 accent-yellow-400"/>تفعيل عرض لهذا المنتج (أدخل السعر القديم)</label>
 
                                                 <div>
                                                     <label className="block text-zinc-400 mb-1">القسم الرئيسي</label>
@@ -852,13 +930,14 @@
                                                         onChange={e => setNewProduct({...newProduct, category: e.target.value})}
                                                         className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-white focus:outline-none focus:border-brandYellow"
                                                     >
-                                                        <option value="جاكيتات">جاكيتات</option>
-                                                        <option value="هوديز">هوديز</option>
-                                                        <option value="بلوفرات">بلوفرات</option>
-                                                        <option value="بنطال">بنطال</option>
-                                                        <option value="سويتشيرت">سويتشيرت</option>
+                                                        {categories.map(category => <option key={category} value={category}>{category}</option>)}
                                                     </select>
                                                 </div>
+
+                                                <label className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900 p-3 cursor-pointer">
+                                                    <span className="text-zinc-300">إظهار شارة «جديد» للمنتج</span>
+                                                    <input type="checkbox" checked={Boolean(newProduct.isNew)} onChange={e => setNewProduct({...newProduct,isNew:e.target.checked})} className="w-5 h-5 accent-yellow-400" />
+                                                </label>
 
                                                 <div>
                                                     <label className="block text-zinc-400 mb-2">المقاسات المتاحة لهذا المنتج</label>
@@ -870,6 +949,30 @@
                                                             </label>
                                                         ))}
                                                     </div>
+                                                    <div className="mt-3 space-y-2">
+                                                        {newProduct.sizes.map(size => {
+                                                            const isPants = newProduct.category.includes('بنطال') || newProduct.category.toLowerCase().includes('pants');
+                                                            const firstKey = isPants ? 'waist' : 'chest';
+                                                            const firstLabel = isPants ? 'عرض الوسط' : 'عرض الصدر';
+                                                            return <div key={size} className="grid grid-cols-[48px_1fr_1fr] items-center gap-2">
+                                                                <span className="font-bold text-brandYellow">{size}</span>
+                                                                <input type="number" min="0" placeholder={`${firstLabel} سم`} aria-label={`${size} ${firstLabel}`} value={newProduct.sizeChart?.[size]?.[firstKey] || ''} onChange={e => setNewProduct(prev => ({...prev,sizeChart:{...prev.sizeChart,[size]:{...(prev.sizeChart?.[size] || {}),[firstKey]:e.target.value}}}))} className="min-w-0 bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-2" />
+                                                                <input type="number" min="0" placeholder="الطول سم" aria-label={`${size} الطول`} value={newProduct.sizeChart?.[size]?.length || ''} onChange={e => setNewProduct(prev => ({...prev,sizeChart:{...prev.sizeChart,[size]:{...(prev.sizeChart?.[size] || {}),length:e.target.value}}}))} className="min-w-0 bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-2" />
+                                                            </div>;
+                                                        })}
+                                                        <p className="text-[10px] text-zinc-500">المقاس بالسنتيمتر؛ يظهر للعميل عند فتح المنتج.</p>
+                                                    </div>
+                                                </div>
+
+                                                <div className="rounded-xl border border-zinc-800 p-3 space-y-3">
+                                                    <label className="block text-zinc-300 font-bold">ألوان المنتج وصور كل لون</label>
+                                                    <div className="grid grid-cols-[1fr_52px_auto] gap-2">
+                                                        <input value={colorNameInput} onChange={e=>setColorNameInput(e.target.value)} placeholder="اسم اللون" className="min-w-0 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2" />
+                                                        <input type="color" value={colorHexInput} onChange={e=>setColorHexInput(e.target.value)} className="w-full h-10 bg-zinc-900 rounded-lg" aria-label="لون العينة" />
+                                                        <button type="button" onClick={()=>{if(!colorNameInput.trim())return;setNewProduct(prev=>({...prev,colors:[...prev.colors,{name:colorNameInput.trim(),hex:colorHexInput,images:[]}]}));setAdminColorIndex(newProduct.colors.length);setColorNameInput('');}} className="px-3 rounded-lg bg-brandYellow text-black font-bold">إضافة</button>
+                                                    </div>
+                                                    <div className="flex flex-wrap gap-2">{newProduct.colors.map((color,index)=><button type="button" key={`${color.name}-${index}`} onClick={()=>setAdminColorIndex(index)} className={`flex items-center gap-2 px-3 py-2 rounded-lg border ${adminColorIndex===index?'border-brandYellow bg-zinc-800':'border-zinc-700 bg-zinc-900'}`}><i className="w-4 h-4 rounded-full border border-white/30" style={{backgroundColor:color.hex}}></i>{color.name}<span className="text-zinc-500">({color.images.length})</span><span onClick={event=>{event.stopPropagation();setNewProduct(prev=>{const removed=prev.colors[index];return {...prev,colors:prev.colors.filter((_,i)=>i!==index),images:prev.images.filter(image=>!removed.images.includes(image))};});setAdminColorIndex(-1);}} className="text-red-400 px-1">×</span></button>)}</div>
+                                                    <p className="text-[10px] text-zinc-500">{adminColorIndex>=0?`الصور التالية ستضاف للون ${newProduct.colors[adminColorIndex]?.name}.`:'اختر لونًا قبل رفع صوره؛ أو ارفع صورًا عامة للمنتج.'}</p>
                                                 </div>
 
                                                 <div>
@@ -885,7 +988,7 @@
 
                                                 {/* Upload Images Section */}
                                                 <div>
-                                                    <label className="block text-zinc-400 mb-1 font-semibold">صور المنتج (رفع مباشر من الجهاز أو رابط)</label>
+                                                    <label className="block text-zinc-400 mb-1 font-semibold">{adminColorIndex>=0?`صور لون ${newProduct.colors[adminColorIndex]?.name}`:'صور عامة للمنتج (رفع مباشر من الجهاز أو رابط)'}</label>
                                                     <div className="mb-2">
                                                         <label className="cursor-pointer flex items-center justify-center gap-2 w-full bg-zinc-900 hover:bg-zinc-800 border border-dashed border-brandYellow/60 rounded-xl p-3 text-brandYellow text-xs font-bold transition">
                                                             <Icon name="upload" className="w-4 h-4" />
@@ -940,7 +1043,7 @@
                                                     type="submit" 
                                                     className="w-full bg-brandYellow hover:bg-yellow-400 text-black font-extrabold py-3 rounded-xl transition text-sm shadow-lg shadow-brandYellow/10"
                                                 >
-                                                    حفظ ونشر المنتج
+                                                    {editingProductId ? 'حفظ تعديلات المنتج' : 'حفظ ونشر المنتج'}
                                                 </button>
                                             </form>
                                         </div>
@@ -963,6 +1066,7 @@
                                                             </div>
                                                             <span className="text-[10px] text-zinc-400 mt-1 block">{p.images.length} صور مرفقة</span>
                                                         </div>
+                                                        <button onClick={() => startEditProduct(p)} className="p-2 text-brandYellow hover:bg-yellow-500/10 rounded-xl transition" title="تعديل المنتج">تعديل</button>
                                                         <button 
                                                             onClick={() => handleDeleteProduct(p.id)}
                                                             className="p-2 text-zinc-500 hover:text-red-500 hover:bg-red-500/10 rounded-xl transition"
@@ -975,6 +1079,11 @@
                                             </div>
                                         </div>
                                     </div>
+                                ) : adminTab === 'offers' ? (
+                                    <section className="space-y-4">
+                                        <div><h2 className="text-xl font-black text-brandYellow">إدارة العروض</h2><p className="text-xs text-zinc-400 mt-1">فعّل عرضًا بتحديد السعر القديم من تعديل المنتج، أو أوقف العرض الحالي بضغطة واحدة.</p></div>
+                                        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">{products.map(product=><article key={product.id} className="bg-brandCard border border-brandBorder rounded-2xl p-4 flex gap-3 items-center"><img src={product.images[0]} alt="" className="w-16 h-20 rounded-lg object-cover bg-zinc-900"/><div className="min-w-0 flex-1"><b className="text-sm block truncate">{product.title}</b><p className="text-xs mt-1">{product.oldPrice?<><span className="text-zinc-500 line-through ml-2">{product.oldPrice} ج.م</span><span className="text-brandYellow font-bold">{product.price} ج.م</span></>:'لا يوجد عرض'}</p><button onClick={()=>toggleProductOffer(product)} className={`text-xs mt-2 rounded-lg px-3 py-2 font-bold ${product.oldPrice?'bg-red-950 text-red-300':'bg-brandYellow text-black'}`}>{product.oldPrice?'إلغاء العرض':'إضافة / تعديل العرض'}</button></div></article>)}</div>
+                                    </section>
                                 ) : adminTab === 'orders' ? (
                                     /* Orders Tab */
                                     <div className="space-y-6">
@@ -1053,21 +1162,24 @@
                                         )}
                                     </div>
                                 ) : (
-                                    <section className="bg-brandCard p-6 sm:p-8 rounded-2xl border border-brandBorder space-y-5">
-                                        <h2 className="text-xl font-black text-brandYellow">إظهار وإخفاء أقسام المتجر</h2>
-                                        <p className="text-xs text-zinc-400">اختار الأقسام التي تريد ظهورها للعملاء على الصفحة الرئيسية.</p>
-                                        {[
-                                            ['hero', 'البانر الرئيسي'],
-                                            ['features', 'مميزات المتجر'],
-                                            ['categories', 'التسوق حسب القسم'],
-                                            ['products', 'قائمة المنتجات']
-                                        ].map(([key, label]) => (
-                                            <label key={key} className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl p-4 cursor-pointer">
-                                                <span className="font-bold text-sm">{label}</span>
-                                                <input type="checkbox" checked={Boolean(siteSections[key])} onChange={e => setSiteSections(prev => ({...prev, [key]: e.target.checked}))} className="w-5 h-5 accent-yellow-400" />
-                                            </label>
-                                        ))}
-                                    </section>
+                                    <div className="grid gap-5 xl:grid-cols-2">
+                                        <section className="bg-brandCard p-5 sm:p-7 rounded-2xl border border-brandBorder space-y-4">
+                                            <h2 className="text-xl font-black text-brandYellow">إدارة أقسام المنتجات</h2>
+                                            <div className="flex gap-2"><input value={categoryInput} onChange={e=>setCategoryInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addCategory();}}} placeholder="اسم القسم الجديد" className="min-w-0 flex-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-3"/><button onClick={addCategory} className="px-4 rounded-xl bg-brandYellow text-black font-bold">إضافة</button></div>
+                                            <div className="space-y-2">{categories.map(category=><div key={category} className="flex items-center justify-between gap-3 bg-zinc-900 border border-zinc-800 rounded-xl p-3"><span className="font-bold">{category}</span><button onClick={()=>removeCategory(category)} className="text-red-400 hover:text-red-300 px-3 py-2">حذف</button></div>)}</div>
+                                        </section>
+                                        <section className="bg-brandCard p-5 sm:p-7 rounded-2xl border border-brandBorder space-y-4">
+                                            <h2 className="text-xl font-black text-brandYellow">تنبيه OSCURO</h2>
+                                            <label className="flex justify-between items-center gap-3 bg-zinc-900 border border-zinc-800 rounded-xl p-3"><span>إظهار التنبيه</span><input type="checkbox" checked={siteNotice.visible} onChange={e=>setSiteNotice(prev=>({...prev,visible:e.target.checked}))} className="w-5 h-5 accent-yellow-400"/></label>
+                                            <textarea rows="4" value={siteNotice.text} onChange={e=>setSiteNotice(prev=>({...prev,text:e.target.value}))} placeholder="اكتب رسالة التنبيه أو امسحها لإخفائه" className="w-full bg-zinc-900 border border-zinc-800 rounded-xl p-3"/>
+                                            <button onClick={()=>setSiteNotice({visible:false,text:''})} className="text-red-400 text-sm">مسح التنبيه</button>
+                                        </section>
+                                        <section className="bg-brandCard p-5 sm:p-7 rounded-2xl border border-brandBorder space-y-4 xl:col-span-2">
+                                            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black text-brandYellow">البانر الرئيسي</h2><p className="text-xs text-zinc-400 mt-1">عدّل النصوص ورابط صورة كل شريحة، أو أضف واحذف شرائح.</p></div><button onClick={()=>setHeroSlides(prev=>[...prev,{id:Date.now(),badge:'عرض جديد',title:'عنوان البانر',subtitle:'وصف قصير',btnText:'تسوق الآن',bgImg:''}])} className="bg-brandYellow text-black rounded-xl px-4 py-2 font-bold">إضافة شريحة</button></div>
+                                            {heroSlides.map((slide,index)=><div key={slide.id || index} className="grid gap-2 sm:grid-cols-2 bg-zinc-900 border border-zinc-800 rounded-xl p-3"><div className="sm:col-span-2 flex justify-between"><b>الشريحة {index+1}</b><button disabled={heroSlides.length<2} onClick={()=>{setHeroSlides(prev=>prev.filter((_,i)=>i!==index));setActiveSlide(0);}} className="text-red-400 disabled:opacity-30">حذف</button></div>{[['badge','الشارة'],['title','العنوان'],['subtitle','الوصف'],['btnText','نص الزر'],['bgImg','رابط صورة البانر']].map(([key,label])=><label key={key} className="text-[11px] text-zinc-400">{label}<input value={slide[key] || ''} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,[key]:e.target.value}:item))} className="mt-1 w-full bg-black border border-zinc-700 rounded-lg p-2 text-white"/></label>)}</div>)}
+                                        </section>
+                                        <section className="bg-brandCard p-5 sm:p-7 rounded-2xl border border-brandBorder space-y-3 xl:col-span-2"><h2 className="text-xl font-black text-brandYellow">إظهار وإخفاء أقسام الصفحة</h2>{[['hero','البانر الرئيسي'],['features','مميزات المتجر'],['categories','التسوق حسب القسم'],['products','قائمة المنتجات']].map(([key,label])=><label key={key} className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl p-4 cursor-pointer"><span className="font-bold text-sm">{label}</span><input type="checkbox" checked={Boolean(siteSections[key])} onChange={e=>setSiteSections(prev=>({...prev,[key]:e.target.checked}))} className="w-5 h-5 accent-yellow-400"/></label>)}</section>
+                                    </div>
                                 )}
                             </div>
                         ) : (
@@ -1078,19 +1190,19 @@
                     <div style={{display: siteSections.hero ? '' : 'none'}} className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-zinc-950 via-zinc-900 to-black border border-brandBorder shadow-2xl min-h-[380px] sm:min-h-[460px] flex items-center p-8 sm:p-14 glow-effect">
                                     <div 
                                         className="absolute inset-0 bg-cover bg-center transition-all duration-1000 opacity-30"
-                                        style={{ backgroundImage: `url(${HERO_SLIDES[activeSlide].bgImg})` }}
+                                        style={{ backgroundImage: `url(${heroSlides[activeSlide % heroSlides.length]?.bgImg || ''})` }}
                                     ></div>
                                     <div className="absolute inset-0 bg-gradient-to-r from-black via-black/80 to-transparent"></div>
 
                                     <div className="relative z-10 max-w-2xl space-y-4">
                                         <span className="inline-block bg-brandYellow text-black font-extrabold text-xs px-3.5 py-1.5 rounded-full uppercase tracking-wider">
-                                            {HERO_SLIDES[activeSlide].badge}
+                                            {heroSlides[activeSlide % heroSlides.length]?.badge}
                                         </span>
                                         <h1 className="text-3xl sm:text-5xl font-black text-white leading-tight tracking-wide">
-                                            {HERO_SLIDES[activeSlide].title}
+                                            {heroSlides[activeSlide % heroSlides.length]?.title}
                                         </h1>
                                         <p className="text-zinc-300 text-xs sm:text-sm leading-relaxed max-w-lg">
-                                            {HERO_SLIDES[activeSlide].subtitle}
+                                            {heroSlides[activeSlide % heroSlides.length]?.subtitle}
                                         </p>
                                         <div className="pt-2 flex items-center gap-4">
                                             <button 
@@ -1100,7 +1212,7 @@
                                                 }}
                                                 className="bg-brandYellow hover:bg-yellow-400 text-black font-extrabold px-6 py-3 rounded-xl transition text-xs sm:text-sm shadow-xl shadow-brandYellow/10 flex items-center gap-2"
                                             >
-                                                <span>{HERO_SLIDES[activeSlide].btnText}</span>
+                                                <span>{heroSlides[activeSlide % heroSlides.length]?.btnText}</span>
                                                 <Icon name="chevronLeft" className="w-4 h-4" />
                                             </button>
                                         </div>
@@ -1108,7 +1220,7 @@
 
                                     {/* Carousel Indicators */}
                                     <div className="absolute bottom-4 left-6 z-20 flex gap-2">
-                                        {HERO_SLIDES.map((_, idx) => (
+                                        {heroSlides.map((_, idx) => (
                                             <button 
                                                 key={idx}
                                                 onClick={() => setActiveSlide(idx)}
@@ -1150,7 +1262,7 @@
                                     </div>
 
                                     <div className="flex items-center gap-3 overflow-x-auto pb-2 custom-scrollbar">
-                                        {['الكل', 'جاكيتات', 'هوديز', 'بلوفرات', 'بنطال', 'سويتشيرت'].map((cat) => (
+                                        {['الكل', ...categories].map((cat) => (
                                             <button
                                                 key={cat}
                                                 onClick={() => setActiveCategory(cat)}
@@ -1192,7 +1304,7 @@
                                                         className="group bg-brandCard rounded-3xl border border-brandBorder hover:border-brandYellow/70 transition duration-300 overflow-hidden flex flex-col justify-between shadow-xl"
                                                     >
                                                         {/* Image Section */}
-                                                        <div className="relative aspect-[4/5] bg-zinc-900 overflow-hidden cursor-pointer" onClick={() => setSelectedProduct(p)}>
+                                                        <div className="relative aspect-[4/5] bg-zinc-900 overflow-hidden cursor-pointer" onClick={() => {setSelectedProduct(p);setSelectedColorIndex(0);setSelectedImageIndex(0);}}>
                                                             <img 
                                                                 src={p.images[0]} 
                                                                 alt={p.title} 
@@ -1231,7 +1343,7 @@
                                                                 <button 
                                                                     onClick={(e) => {
                                                                         e.stopPropagation();
-                                                                        setSelectedProduct(p);
+                                                                        setSelectedProduct(p); setSelectedColorIndex(0); setSelectedImageIndex(0);
                                                                     }}
                                                                     className="bg-black/90 hover:bg-black text-brandYellow text-xs font-bold py-2.5 px-4 rounded-xl border border-brandYellow/40 backdrop-blur-md flex items-center gap-2 shadow-2xl"
                                                                 >
@@ -1246,7 +1358,7 @@
                                                             <div>
                                                                 <span className="text-[10px] text-zinc-400 font-bold uppercase">{p.category}</span>
                                                                 <h3 
-                                                                    onClick={() => setSelectedProduct(p)}
+                                                                    onClick={() => {setSelectedProduct(p);setSelectedColorIndex(0);setSelectedImageIndex(0);}}
                                                                     className="font-bold text-white text-sm hover:text-brandYellow transition cursor-pointer line-clamp-1 mt-0.5"
                                                                 >
                                                                     {p.title}
@@ -1316,7 +1428,7 @@
                                             <div 
                                                 key={p.id}
                                                 onClick={() => {
-                                                    setSelectedProduct(p);
+                                                    setSelectedProduct(p); setSelectedColorIndex(0); setSelectedImageIndex(0);
                                                     setIsSearchOpen(false);
                                                 }}
                                                 className="p-3 bg-zinc-900 hover:bg-zinc-800 rounded-xl flex items-center justify-between cursor-pointer border border-zinc-800"
@@ -1402,14 +1514,14 @@
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-2">
                                     <div className="space-y-3">
                                         <div className="aspect-[4/5] bg-zinc-900 rounded-2xl overflow-hidden border border-zinc-800 relative">
-                                            <img src={selectedProduct.images[selectedImageIndex % selectedProduct.images.length]} className="w-full h-full object-cover" alt={selectedProduct.title} />
-                                            {selectedProduct.images.length > 1 && <>
-                                                <button onClick={() => setSelectedImageIndex(i => (i - 1 + selectedProduct.images.length) % selectedProduct.images.length)} className="absolute right-3 top-1/2 -translate-y-1/2 bg-black/70 text-brandYellow rounded-full w-10 h-10 text-2xl" aria-label="الصورة السابقة">‹</button>
-                                                <button onClick={() => setSelectedImageIndex(i => (i + 1) % selectedProduct.images.length)} className="absolute left-3 top-1/2 -translate-y-1/2 bg-black/70 text-brandYellow rounded-full w-10 h-10 text-2xl" aria-label="الصورة التالية">›</button>
+                                            {productGallery.length > 0 && <img src={productGallery[selectedImageIndex % productGallery.length]} className="w-full h-full object-cover" alt={selectedProduct.title} />}
+                                            {productGallery.length > 1 && <>
+                                                <button onClick={() => setSelectedImageIndex(i => (i - 1 + productGallery.length) % productGallery.length)} className="absolute right-3 top-1/2 -translate-y-1/2 bg-black/70 text-brandYellow rounded-full w-10 h-10 text-2xl" aria-label="الصورة السابقة">‹</button>
+                                                <button onClick={() => setSelectedImageIndex(i => (i + 1) % productGallery.length)} className="absolute left-3 top-1/2 -translate-y-1/2 bg-black/70 text-brandYellow rounded-full w-10 h-10 text-2xl" aria-label="الصورة التالية">›</button>
                                             </>}
                                         </div>
-                                        {selectedProduct.images.length > 1 && <div className="flex gap-2 overflow-x-auto">
-                                            {selectedProduct.images.map((image, index) => <button key={index} onClick={() => setSelectedImageIndex(index)} className={`w-14 h-16 rounded-lg overflow-hidden shrink-0 border ${index === selectedImageIndex % selectedProduct.images.length ? 'border-brandYellow' : 'border-zinc-700'}`}><img src={image} className="w-full h-full object-cover" /></button>)}
+                                        {productGallery.length > 1 && <div className="flex gap-2 overflow-x-auto">
+                                            {productGallery.map((image, index) => <button key={index} onClick={() => setSelectedImageIndex(index)} className={`w-14 h-16 rounded-lg overflow-hidden shrink-0 border ${index === selectedImageIndex % productGallery.length ? 'border-brandYellow' : 'border-zinc-700'}`}><img src={image} className="w-full h-full object-cover" /></button>)}
                                         </div>}
                                     </div>
 
@@ -1425,6 +1537,8 @@
                                             </div>
                                             <p className="text-zinc-400 text-xs mt-3 leading-relaxed">{selectedProduct.description}</p>
 
+                                            {selectedProduct.colors?.length > 0 && <div className="mt-4"><label className="block text-xs font-bold text-zinc-300 mb-2">اللون: {selectedProduct.colors[selectedColorIndex]?.name}</label><div className="flex gap-2 flex-wrap">{selectedProduct.colors.map((color,index)=><button key={`${color.name}-${index}`} onClick={()=>{setSelectedColorIndex(index);setSelectedImageIndex(0);}} title={color.name} aria-label={`اختر لون ${color.name}`} className={`w-9 h-9 rounded-full border-2 ${selectedColorIndex===index?'border-brandYellow scale-110':'border-zinc-600'}`} style={{backgroundColor:color.hex}}/>)}</div></div>}
+
                                             {/* Size Picker */}
                                             {selectedProduct.sizes && (
                                                 <div className="mt-4">
@@ -1436,7 +1550,8 @@
                                                                 onClick={() => addToCart(selectedProduct, sz)}
                                                                 className="px-3.5 py-1.5 bg-zinc-900 hover:bg-brandYellow hover:text-black border border-zinc-800 rounded-xl text-xs font-bold text-white transition"
                                                             >
-                                                                {sz}
+                                                                <span className="block">{sz}</span>
+                                                                {selectedProduct.sizeChart?.[sz] && <span className="block text-[9px] opacity-70 mt-1">{selectedProduct.sizeChart[sz].chest ? `صدر ${selectedProduct.sizeChart[sz].chest}` : selectedProduct.sizeChart[sz].waist ? `وسط ${selectedProduct.sizeChart[sz].waist}` : ''}{selectedProduct.sizeChart[sz].length ? ` · طول ${selectedProduct.sizeChart[sz].length}` : ''} سم</span>}
                                                             </button>
                                                         ))}
                                                     </div>
