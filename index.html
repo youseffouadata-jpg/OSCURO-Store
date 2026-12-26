@@ -81,12 +81,12 @@
             display: inline-block;
             animation: ticker 25s linear infinite;
         }
-        .logo-marquee { height:34px; overflow:hidden; background:#0a0a0a; border-bottom:1px solid #262626; }
-        .logo-marquee-track { display:flex; width:max-content; height:100%; animation:logoMarquee 28s linear infinite; }
-        .logo-marquee-set { display:flex; align-items:center; gap:30px; padding-inline:15px; }
-        .logo-marquee-item { display:flex; align-items:center; gap:7px; color:#FFE600; font-size:12px; font-weight:900; letter-spacing:2px; }
-        .logo-marquee-item img { width:56px; height:25px; border-radius:4px; object-fit:cover; object-position:center; }
-        @keyframes logoMarquee { from { transform:translateX(0); } to { transform:translateX(-50%); } }
+        .logo-marquee { height:38px; overflow:hidden; background:#0a0a0a; border-bottom:1px solid #262626; }
+        .logo-marquee-track { display:flex; width:max-content; height:100%; animation:logoMarquee 38s linear infinite; will-change:transform; transform:translate3d(0,0,0); }
+        .logo-marquee-set { display:flex; flex:0 0 auto; align-items:center; gap:28px; padding-inline:14px; }
+        .logo-marquee-item { display:flex; align-items:center; gap:7px; color:#FFE600; font-size:12px; font-weight:900; letter-spacing:2px; white-space:nowrap; }
+        .logo-marquee-item img { width:58px; height:23px; border-radius:3px; object-fit:contain; object-position:center; }
+        @keyframes logoMarquee { from { transform:translate3d(0,0,0); } to { transform:translate3d(-50%,0,0); } }
         @keyframes ticker {
             0% { transform: translate3d(100%, 0, 0); }
             100% { transform: translate3d(-100%, 0, 0); }
@@ -97,7 +97,7 @@
         @media (max-width: 640px) {
             input:not([type="checkbox"]):not([type="color"]):not([type="file"]), select, textarea { font-size: 16px !important; }
             .ticker { animation-duration: 32s; }
-            .logo-marquee-track { animation-duration:36s; }
+            .logo-marquee-track { animation-duration:48s; }
             .glow-effect { animation: none; }
         }
         @media (prefers-reduced-motion: reduce) {
@@ -288,6 +288,13 @@
             }
         ];
 
+        const DEFAULT_STORE_FEATURES = [
+            {id:'delivery',icon:'truck',title:'توصيل لجميع المحافظات',desc:'معاينة القماش والمقاس عند الاستلام',visible:true},
+            {id:'returns',icon:'refresh',title:'استبدال واسترجاع سهل',desc:'خلال 14 يوم بدون أي معوقات',visible:true},
+            {id:'quality',icon:'shield',title:'خامات قطن 100% ثقيلة',desc:'جودة تصنيع فاخرة تدوم طويلاً',visible:true},
+            {id:'support',icon:'phone',title:'دعم وخدمة عملاء 24/7',desc:'متابعة شحنتك خطوة بخطوة',visible:true}
+        ];
+
         // المحافظات والمدن الشائعة، مع إتاحة إدخال أي مدينة أخرى يدويًا.
         const GOVERNORATE_CITIES = {
             "القاهرة": ["القاهرة", "مدينة نصر", "مصر الجديدة", "المعادي", "حلوان", "شبرا", "التجمع الأول", "التجمع الخامس", "العاصمة الإدارية"],
@@ -375,6 +382,11 @@
                 try { return { hero: true, features: true, categories: true, products: true, ...(JSON.parse(localStorage.getItem('oscuro_sections_v1')) || {}) }; }
                 catch (_) { return { hero: true, features: true, categories: true, products: true }; }
             });
+            const [storeFeatures, setStoreFeatures] = useState(() => {
+                try { const saved = JSON.parse(localStorage.getItem('oscuro_features_v1')); return Array.isArray(saved) ? saved : DEFAULT_STORE_FEATURES; }
+                catch (_) { return DEFAULT_STORE_FEATURES; }
+            });
+            const [remoteDataReady, setRemoteDataReady] = useState(() => !supabaseClient);
             const [selectedImageIndex, setSelectedImageIndex] = useState(0);
             const defaultCategories = ['جاكيتات', 'هوديز', 'بلوفرات', 'بنطال', 'سويتشيرت'];
             const [categories, setCategories] = useState(() => {
@@ -530,18 +542,27 @@
                 return () => clearInterval(galleryTimer);
             }, [selectedProduct, selectedColorIndex, productGallery.length]);
 
-            const refreshPublicData = async () => {
+            const refreshPublicData = async (includeProducts = true) => {
                 if (!supabaseClient) return;
-                const [productResult, sectionResult, settingsResult] = await Promise.all([
-                    supabaseClient.from('products').select('*').eq('is_active', true).order('created_at', { ascending: false }),
-                    supabaseClient.from('site_sections').select('id,visible'),
-                    supabaseClient.from('store_settings').select('settings').eq('id', 'main').maybeSingle()
-                ]);
-                if (productResult.data && productResult.data.length) setProducts(productResult.data.map(fromDatabaseProduct));
-                if (sectionResult.data && sectionResult.data.length) {
-                    setSiteSections(prev => ({...prev, ...Object.fromEntries(sectionResult.data.map(row => [row.id, row.visible]))}));
+                try {
+                    const [productResult, sectionResult, settingsResult] = await Promise.all([
+                        includeProducts ? supabaseClient.from('products').select('*').eq('is_active', true).order('created_at', { ascending: false }) : Promise.resolve(null),
+                        supabaseClient.from('site_sections').select('id,visible'),
+                        supabaseClient.from('store_settings').select('settings').eq('id', 'main').maybeSingle()
+                    ]);
+                    if (productResult?.data?.length) setProducts(productResult.data.map(fromDatabaseProduct));
+                    if (sectionResult.data?.length) {
+                        setSiteSections(prev => ({...prev, ...Object.fromEntries(sectionResult.data.map(row => [row.id, row.visible]))}));
+                    }
+                    if (settingsResult.data?.settings) applyStoreSettings(settingsResult.data.settings);
+                    if (productResult?.error) console.error('تعذر تحديث المنتجات', productResult.error);
+                    if (sectionResult.error) console.error('تعذر تحديث أقسام الصفحة', sectionResult.error);
+                    if (settingsResult.error) console.error('تعذر تحديث إعدادات المتجر', settingsResult.error);
+                } catch (error) {
+                    console.error('تعذر تحديث بيانات المتجر', error);
+                } finally {
+                    setRemoteDataReady(true);
                 }
-                if (settingsResult.data?.settings) applyStoreSettings(settingsResult.data.settings);
             };
 
             const applyStoreSettings = settings => {
@@ -550,6 +571,7 @@
                 if (settings.notice) setSiteNotice(settings.notice);
                 if (settings.offers) setOffers(settings.offers);
                 if (settings.siteSections) setSiteSections(prev => ({...prev, ...settings.siteSections}));
+                if (Array.isArray(settings.features)) setStoreFeatures(settings.features);
             };
 
             const activateAuthenticatedUser = async authUser => {
@@ -592,10 +614,25 @@
 
             useEffect(() => {
                 if (!supabaseClient) return;
-                refreshPublicData();
+                const initialLoadGuard = setTimeout(() => setRemoteDataReady(true), 8000);
+                refreshPublicData().finally(() => clearTimeout(initialLoadGuard));
+                const refreshWhenVisible = () => { if (document.visibilityState === 'visible') refreshPublicData(); };
+                window.addEventListener('focus', refreshPublicData);
+                document.addEventListener('visibilitychange', refreshWhenVisible);
+                const refreshInterval = setInterval(() => refreshPublicData(false), 60000);
+                const settingsChannel = supabaseClient.channel('public-store-settings-live')
+                    .on('postgres_changes', {event:'*',schema:'public',table:'store_settings',filter:'id=eq.main'}, () => refreshPublicData(false))
+                    .subscribe();
                 supabaseClient.auth.getSession().then(({ data }) => {
                     if (data.session?.user) activateAuthenticatedUser(data.session.user);
                 });
+                return () => {
+                    window.removeEventListener('focus', refreshPublicData);
+                    document.removeEventListener('visibilitychange', refreshWhenVisible);
+                    clearInterval(refreshInterval);
+                    clearTimeout(initialLoadGuard);
+                    supabaseClient.removeChannel(settingsChannel);
+                };
             }, []);
 
             // Save to local storage
@@ -622,13 +659,18 @@
             }, [siteSections, isAdmin]);
 
             useEffect(() => {
-                const settings = {categories, heroSlides, notice: siteNotice, offers, siteSections};
+                const settings = {categories, heroSlides, notice: siteNotice, offers, siteSections, features:storeFeatures};
                 localStorage.setItem('oscuro_categories_v1', JSON.stringify(categories));
                 localStorage.setItem('oscuro_hero_v1', JSON.stringify(heroSlides));
                 localStorage.setItem('oscuro_notice_v1', JSON.stringify(siteNotice));
                 localStorage.setItem('oscuro_offers_v1', JSON.stringify(offers));
-                if (supabaseClient && isAdmin) supabaseClient.from('store_settings').upsert({id:'main', settings, updated_at:new Date().toISOString()}).then(({error}) => { if (error) console.error('تعذر حفظ إعدادات المتجر', error); });
-            }, [categories, heroSlides, siteNotice, offers, siteSections, isAdmin]);
+                localStorage.setItem('oscuro_features_v1', JSON.stringify(storeFeatures));
+                if (!supabaseClient || !isAdmin) return;
+                const saveTimer = setTimeout(() => {
+                    supabaseClient.from('store_settings').upsert({id:'main', settings, updated_at:new Date().toISOString()}).then(({error}) => { if (error) console.error('تعذر حفظ إعدادات المتجر', error); });
+                }, 450);
+                return () => clearTimeout(saveTimer);
+            }, [categories, heroSlides, siteNotice, offers, siteSections, storeFeatures, isAdmin]);
 
             useEffect(() => {
                 localStorage.setItem('oscuro_wishlist', JSON.stringify(wishlist));
@@ -1037,10 +1079,12 @@
             });
             const selectedPricing = selectedProduct ? getProductPricing(selectedProduct) : null;
 
+            if (supabaseClient && !remoteDataReady) return <div className="min-h-screen grid place-items-center bg-brandBlack text-white" aria-live="polite"><div className="flex flex-col items-center gap-3"><span className="h-9 w-9 animate-spin rounded-full border-2 border-zinc-700 border-t-brandYellow"/><span className="text-sm text-zinc-400">جارٍ تحميل أحدث بيانات المتجر…</span></div></div>;
+
             return (
                 <div className="min-h-screen flex flex-col bg-brandBlack text-white">
 
-                    <div className="logo-marquee" aria-label="شريط شعار OSCURO"><div className="logo-marquee-track" aria-hidden="true">{[0,1].map(copy=><div key={copy} className="logo-marquee-set">{[0,1,2,3,4,5].map(index=><div key={index} className="logo-marquee-item"><img src="/og-image.png" alt=""/><span>OSCURO</span></div>)}</div>)}</div></div>
+                    <div className="logo-marquee" aria-label="شريط شعار OSCURO"><div className="logo-marquee-track" aria-hidden="true">{[0,1].map(copy=><div key={copy} className="logo-marquee-set">{Array.from({length:24},(_,index)=><div key={index} className="logo-marquee-item"><img src="/og-image.png" alt=""/><span>OSCURO</span></div>)}</div>)}</div></div>
 
                     {/* 1. TOP ANNOUNCEMENT TICKER BAR */}
                     {siteNotice.visible && siteNotice.text && <div className="bg-brandYellow text-black font-extrabold text-xs py-1.5 px-4 flex items-center justify-between z-50 shadow-md">
@@ -1394,7 +1438,7 @@
                                     </div>
                                 ) : adminTab === 'offers' ? (
                                     <section className="space-y-4">
-                                        <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black text-brandYellow">إنشاء وإدارة العروض</h2><p className="mt-1 text-xs text-zinc-400">عروض تلقائية للمنتجات أو أكواد خصم يطبقها العميل من السلة.</p></div><button type="button" onClick={resetOfferForm} className="rounded-xl bg-brandYellow px-4 py-2.5 font-extrabold text-black">عرض جديد</button></div>
+                                        <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black text-brandYellow">إنشاء وإدارة العروض</h2><p className="mt-1 text-xs text-zinc-400">عروض تلقائية للمنتجات أو أكواد خصم يطبقها العميل من السلة.</p></div><div className="flex flex-wrap gap-2"><button type="button" onClick={()=>{resetOfferForm();setOfferForm(prev=>({...prev,scope:'coupon'}));}} className="rounded-xl border border-brandYellow px-4 py-2.5 font-extrabold text-brandYellow">إنشاء كود خصم</button><button type="button" onClick={resetOfferForm} className="rounded-xl bg-brandYellow px-4 py-2.5 font-extrabold text-black">عرض جديد</button></div></div>
                                         <form onSubmit={saveOffer} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 rounded-2xl border border-zinc-800 bg-brandCard p-4 sm:p-6">
                                             <label className="text-xs text-zinc-300 sm:col-span-2">اسم العرض<input required value={offerForm.name} onChange={e=>setOfferForm(prev=>({...prev,name:e.target.value}))} placeholder="مثال: خصم نهاية الأسبوع" className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label>
                                             <label className="text-xs text-zinc-300">نطاق التطبيق<select value={offerForm.scope} onChange={e=>setOfferForm(prev=>({...prev,scope:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"><option value="all">كل المنتجات</option><option value="category">قسم معين</option><option value="product">منتج معين</option><option value="coupon">كود خصم للعميل</option></select></label>
@@ -1407,7 +1451,7 @@
                                             <label className="flex items-center gap-2 self-end rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-xs text-zinc-200"><input type="checkbox" checked={offerForm.enabled} onChange={e=>setOfferForm(prev=>({...prev,enabled:e.target.checked}))} className="h-5 w-5 accent-yellow-400"/>تفعيل العرض ضمن الفترة المحددة</label>
                                             <div className="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-3"><button type="submit" className="rounded-xl bg-brandYellow px-5 py-3 font-extrabold text-black">{editingOfferId?'حفظ التعديلات':'إنشاء العرض'}</button>{editingOfferId&&<button type="button" onClick={resetOfferForm} className="rounded-xl border border-zinc-700 px-5 py-3 text-zinc-300">إلغاء التعديل</button>}</div>
                                         </form>
-                                        <div className="space-y-3">{offers.length===0?<p className="rounded-2xl border border-zinc-800 bg-brandCard p-6 text-center text-sm text-zinc-400">مافيش عروض مضافة لسه.</p>:offers.map(offer=><article key={offer.id} className="flex flex-col gap-3 rounded-2xl border border-zinc-800 bg-brandCard p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><b className="text-white">{offer.name}</b><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${offer.enabled?'bg-green-950 text-green-300':'bg-zinc-800 text-zinc-400'}`}>{offer.enabled?'مفعّل':'متوقف'}</span></div><p className="mt-1 text-xs text-zinc-400">{offer.scope==='all'?'كل المنتجات':offer.scope==='coupon'?`كود خصم: ${offer.code}`:offer.scope==='category'?`قسم ${offer.category}`:`منتج: ${products.find(product=>String(product.id)===String(offer.productId))?.title || 'غير متاح'}`} · {offer.scope==='product'?`سعر بعد الخصم ${offer.finalPrice} ج.م`:`خصم ${offer.discountPercent}%`}</p><p className="mt-1 text-[10px] text-zinc-500">من {new Date(offer.startsAt).toLocaleString('ar-EG')} إلى {new Date(offer.endsAt).toLocaleString('ar-EG')}</p></div><div className="flex flex-wrap gap-2"><button onClick={()=>toggleCampaign(offer.id)} className="rounded-lg border border-zinc-700 px-3 py-2 text-xs">{offer.enabled?'إيقاف':'تفعيل'}</button><button onClick={()=>startEditOffer(offer)} className="rounded-lg border border-brandYellow/50 px-3 py-2 text-xs text-brandYellow">تعديل</button><button onClick={()=>deleteCampaign(offer.id)} className="rounded-lg border border-red-900 px-3 py-2 text-xs text-red-300">حذف</button></div></article>)}</div>
+                                        <div className="space-y-3">{offers.length===0?<p className="rounded-2xl border border-zinc-800 bg-brandCard p-6 text-center text-sm text-zinc-400">مافيش عروض مضافة لسه.</p>:offers.map(offer=><article key={offer.id} className="flex flex-col gap-3 rounded-2xl border border-zinc-800 bg-brandCard p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><b className="text-white">{offer.name}</b><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${offer.enabled?'bg-green-950 text-green-300':'bg-zinc-800 text-zinc-400'}`}>{offer.enabled?'مفعّل':'متوقف'}</span>{offer.scope==='coupon'&&<code dir="ltr" className="rounded bg-brandYellow/10 px-2 py-1 font-bold text-brandYellow">{offer.code}</code>}</div><p className="mt-1 text-xs text-zinc-400">{offer.scope==='all'?'كل المنتجات':offer.scope==='coupon'?'كود خصم يطبقه العميل في السلة':offer.scope==='category'?`قسم ${offer.category}`:`منتج: ${products.find(product=>String(product.id)===String(offer.productId))?.title || 'غير متاح'}`} · {offer.scope==='product'?`سعر بعد الخصم ${offer.finalPrice} ج.م`:`خصم ${offer.discountPercent}%`}</p><p className="mt-1 text-[10px] text-zinc-500">من {new Date(offer.startsAt).toLocaleString('ar-EG')} إلى {new Date(offer.endsAt).toLocaleString('ar-EG')}</p></div><div className="flex flex-wrap gap-2"><button onClick={()=>toggleCampaign(offer.id)} className="rounded-lg border border-zinc-700 px-3 py-2 text-xs">{offer.enabled?'إيقاف':'تفعيل'}</button><button onClick={()=>startEditOffer(offer)} className="rounded-lg border border-brandYellow/50 px-3 py-2 text-xs text-brandYellow">تعديل</button><button onClick={()=>deleteCampaign(offer.id)} className="rounded-lg border border-red-900 px-3 py-2 text-xs text-red-300">حذف</button></div></article>)}</div>
                                     </section>
                                 ) : adminTab === 'shipping' ? (
                                     <section className="grid gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(320px,.9fr)]">
@@ -1537,6 +1581,10 @@
                                             {heroSlides.map((slide,index)=>{const updateFocus=e=>{const rect=e.currentTarget.getBoundingClientRect();const positionX=Math.max(0,Math.min(100,Math.round(((e.clientX-rect.left)/rect.width)*100)));const positionY=Math.max(0,Math.min(100,Math.round(((e.clientY-rect.top)/rect.height)*100)));setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,positionX,positionY}:item));};return <div key={slide.id || index} className="grid gap-3 rounded-xl border border-zinc-800 bg-zinc-900 p-3 sm:grid-cols-2"><div className="sm:col-span-2 flex justify-between"><b>الشريحة {index+1}</b><button disabled={heroSlides.length<2} onClick={()=>{setHeroSlides(prev=>prev.filter((_,i)=>i!==index));setActiveSlide(0);}} className="text-red-400 disabled:opacity-30">حذف</button></div>{[['badge','الشارة'],['title','العنوان'],['subtitle','الوصف'],['btnText','نص الزر'],['bgImg','رابط صورة البانر (اختياري)']].map(([key,label])=><label key={key} className="text-[11px] text-zinc-400">{label}<input value={slide[key] || ''} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,[key]:e.target.value}:item))} className="mt-1 w-full rounded-lg border border-zinc-700 bg-black p-2 text-white"/></label>)}<div className="sm:col-span-2 space-y-2"><span className="text-[11px] font-bold text-zinc-300">محرر الجزء الظاهر — اضغط داخل الصورة لتحديد مركز القص</span><div role="button" tabIndex="0" aria-label="تحديد الجزء الظاهر من البانر" onClick={updateFocus} className="relative h-36 cursor-crosshair overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950 sm:h-44" style={{backgroundImage:slide.bgImg?`url(${slide.bgImg})`:undefined,backgroundSize:slide.fit||'cover',backgroundPosition:`${slide.positionX??50}% ${slide.positionY??50}%`,filter:`contrast(${slide.contrast??100}%) brightness(${slide.brightness??120}%)`}}><div className="pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-brandYellow/50 shadow-[0_0_0_2px_#111]" style={{left:`${slide.positionX??50}%`,top:`${slide.positionY??50}%`}}/></div><p className="text-[10px] text-zinc-500">الموضع الحالي: أفقي {slide.positionX??50}% · رأسي {slide.positionY??50}%</p></div><label className="text-[11px] text-zinc-400">ارتفاع الموبايل (px)<input type="number" min="260" max="650" value={slide.heightMobile||380} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,heightMobile:Math.max(260,Math.min(650,Number(e.target.value)||380))}:item))} className="mt-1 w-full rounded-lg border border-zinc-700 bg-black p-2 text-white"/></label><label className="text-[11px] text-zinc-400">ارتفاع الكمبيوتر (px)<input type="number" min="320" max="850" value={slide.heightDesktop||460} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,heightDesktop:Math.max(320,Math.min(850,Number(e.target.value)||460))}:item))} className="mt-1 w-full rounded-lg border border-zinc-700 bg-black p-2 text-white"/></label><label className="text-[11px] text-zinc-400">التباين: {slide.contrast??100}%<input type="range" min="50" max="180" value={slide.contrast??100} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,contrast:Number(e.target.value)}:item))} className="mt-2 w-full accent-yellow-400"/></label><label className="text-[11px] text-zinc-400">إضاءة الصورة: {slide.brightness??120}%<input type="range" min="50" max="180" value={slide.brightness??120} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,brightness:Number(e.target.value)}:item))} className="mt-2 w-full accent-yellow-400"/></label><label className="text-[11px] text-zinc-400">ملاءمة الصورة<select value={slide.fit||'cover'} onChange={e=>setHeroSlides(prev=>prev.map((item,i)=>i===index?{...item,fit:e.target.value}:item))} className="mt-1 w-full rounded-lg border border-zinc-700 bg-black p-2 text-white"><option value="cover">ملء البانر</option><option value="contain">الصورة كاملة</option></select></label><div className="sm:col-span-2 flex flex-wrap items-center gap-3"><label className="inline-flex cursor-pointer items-center justify-center rounded-lg bg-brandYellow px-4 py-2 font-bold text-black">{bannerUploadIndex===index?'جارٍ رفع الصورة...':'اختيار صورة من الجهاز'}<input type="file" accept="image/*" onChange={e=>handleBannerUpload(e,index)} disabled={bannerUploadIndex===index} className="hidden"/></label>{slide.bgImg&&<img src={slide.bgImg} alt={`معاينة بانر ${index+1}`} className="h-14 w-24 rounded-lg border border-zinc-700 object-cover"/>}</div></div>;})}
                                         </section>
                                         <section className="bg-brandCard p-5 sm:p-7 rounded-2xl border border-brandBorder space-y-3 xl:col-span-2"><h2 className="text-xl font-black text-brandYellow">إظهار وإخفاء أقسام الصفحة</h2>{[['hero','البانر الرئيسي'],['features','مميزات المتجر'],['categories','التسوق حسب القسم'],['products','قائمة المنتجات']].map(([key,label])=><label key={key} className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl p-4 cursor-pointer"><span className="font-bold text-sm">{label}</span><input type="checkbox" checked={Boolean(siteSections[key])} onChange={e=>setSiteSections(prev=>({...prev,[key]:e.target.checked}))} className="w-5 h-5 accent-yellow-400"/></label>)}</section>
+                                        <section className="bg-brandCard p-5 sm:p-7 rounded-2xl border border-brandBorder space-y-4 xl:col-span-2">
+                                            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black text-brandYellow">مميزات الصفحة الرئيسية</h2><p className="mt-1 text-xs text-zinc-400">أضف ميزة، عدّل نصها، أو أخفها من الصفحة من غير حذفها.</p></div><button type="button" onClick={()=>setStoreFeatures(prev=>[...prev,{id:`feature-${Date.now()}`,icon:'shield',title:'ميزة جديدة',desc:'اكتب وصف الميزة هنا',visible:true}])} className="rounded-xl bg-brandYellow px-4 py-2 font-bold text-black">إضافة ميزة</button></div>
+                                            {storeFeatures.length===0?<p className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 text-sm text-zinc-400">لا توجد مميزات حاليًا. استخدم «إضافة ميزة» لإنشاء واحدة.</p>:storeFeatures.map((feature,index)=><div key={feature.id||index} className="grid gap-3 rounded-xl border border-zinc-800 bg-zinc-900 p-4 sm:grid-cols-2"><div className="flex items-center justify-between gap-3 sm:col-span-2"><b className="text-sm">الميزة {index+1}</b><div className="flex items-center gap-4"><label className="flex items-center gap-2 text-xs text-zinc-300"><input type="checkbox" checked={feature.visible!==false} onChange={e=>setStoreFeatures(prev=>prev.map((item,i)=>i===index?{...item,visible:e.target.checked}:item))} className="h-5 w-5 accent-yellow-400"/>إظهار</label><button type="button" onClick={()=>setStoreFeatures(prev=>prev.filter((_,i)=>i!==index))} className="text-xs text-red-400">حذف</button></div></div><label className="text-[11px] text-zinc-400">عنوان الميزة<input value={feature.title||''} onChange={e=>setStoreFeatures(prev=>prev.map((item,i)=>i===index?{...item,title:e.target.value}:item))} className="mt-1 w-full rounded-lg border border-zinc-700 bg-black p-2 text-white"/></label><label className="text-[11px] text-zinc-400">الوصف<input value={feature.desc||''} onChange={e=>setStoreFeatures(prev=>prev.map((item,i)=>i===index?{...item,desc:e.target.value}:item))} className="mt-1 w-full rounded-lg border border-zinc-700 bg-black p-2 text-white"/></label><label className="text-[11px] text-zinc-400">الأيقونة<select value={feature.icon||'shield'} onChange={e=>setStoreFeatures(prev=>prev.map((item,i)=>i===index?{...item,icon:e.target.value}:item))} className="mt-1 w-full rounded-lg border border-zinc-700 bg-black p-2 text-white"><option value="truck">توصيل</option><option value="refresh">استبدال</option><option value="shield">جودة</option><option value="phone">دعم</option><option value="package">منتج</option><option value="heart">عناية</option></select></label></div>)}
+                                        </section>
                                     </div>
                                 )}
                             </div>
@@ -1592,13 +1640,8 @@
 
                                 {/* 2. FEATURES BAR (4 Highlights) */}
                                 <div style={{display: siteSections.features ? '' : 'none'}} className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                                    {[
-                                        { icon: 'truck', title: 'توصيل لجميع المحافظات', desc: 'معاينة القماش والمقاس عند الاستلام' },
-                                        { icon: 'refresh', title: 'استبدال واسترجاع سهل', desc: 'خلال 14 يوم بدون أي معوقات' },
-                                        { icon: 'shield', title: 'خامات قطن 100% ثقيلة', desc: 'جودة تصنيع فاخرة تدوم طويلاً' },
-                                        { icon: 'phone', title: 'دعم وخدمة عملاء 24/7', desc: 'متابعة شحنتك خطوة بخطوة' }
-                                    ].map((feat, idx) => (
-                                        <div key={idx} className="bg-brandCard border border-brandBorder rounded-2xl p-4 flex items-center gap-3 shadow-md hover:border-brandYellow/40 transition">
+                                    {storeFeatures.filter(feat=>feat.visible!==false).map((feat, idx) => (
+                                        <div key={feat.id||idx} className="bg-brandCard border border-brandBorder rounded-2xl p-4 flex items-center gap-3 shadow-md hover:border-brandYellow/40 transition">
                                             <div className="p-3 bg-zinc-900 text-brandYellow rounded-xl shrink-0">
                                                 <Icon name={feat.icon} className="w-5 h-5" />
                                             </div>
