@@ -295,6 +295,21 @@
             {id:'support',icon:'phone',title:'دعم وخدمة عملاء 24/7',desc:'متابعة شحنتك خطوة بخطوة',visible:true}
         ];
 
+        const getColorHexFromName = value => {
+            const name = String(value || '').toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, '').trim();
+            const namedColors = [
+                [['أسود','اسود','black'], '#111111'], [['أبيض','ابيض','white'], '#f5f5f5'],
+                [['أحمر','احمر','red'], '#dc2626'], [['نبيتي','خمري','burgundy','maroon'], '#800020'],
+                [['أزرق','ازرق','blue'], '#2563eb'], [['كحلي','navy'], '#172554'], [['سماوي','تركواز','turquoise','cyan'], '#06b6d4'],
+                [['أخضر','اخضر','green'], '#16a34a'], [['زيتي','olive'], '#556b2f'],
+                [['أصفر','اصفر','yellow'], '#eab308'], [['برتقالي','orange'], '#f97316'],
+                [['بني','brown'], '#78350f'], [['بيج','beige'], '#d6c3a1'],
+                [['رمادي','رصاصي','gray','grey'], '#808080'], [['وردي','pink'], '#ec4899'],
+                [['موف','بنفسجي','purple','violet'], '#8b5cf6'], [['ذهبي','gold'], '#d4af37'], [['فضي','silver'], '#c0c0c0']
+            ];
+            return namedColors.find(([names]) => names.some(colorName => name === colorName || name.includes(colorName)))?.[1] || '';
+        };
+
         // المحافظات والمدن الشائعة، مع إتاحة إدخال أي مدينة أخرى يدويًا.
         const GOVERNORATE_CITIES = {
             "القاهرة": ["القاهرة", "مدينة نصر", "مصر الجديدة", "المعادي", "حلوان", "شبرا", "التجمع الأول", "التجمع الخامس", "العاصمة الإدارية"],
@@ -1318,10 +1333,11 @@
 
                                                 <div className="rounded-xl border border-zinc-800 p-3 space-y-3">
                                                     <label className="block text-zinc-300 font-bold">ألوان المنتج وصور كل لون</label>
+                                                    <p className="text-[10px] text-zinc-500">اكتب اسم اللون لتحديد درجته تلقائيًا، ثم أضفه. كرر لإضافة ألوان أخرى، وبعدها اختر كل لون وارفع صوره.</p>
                                                     <div className="grid grid-cols-[1fr_52px_auto] gap-2">
-                                                        <input value={colorNameInput} onChange={e=>setColorNameInput(e.target.value)} placeholder="اسم اللون" className="min-w-0 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2" />
+                                                        <input value={colorNameInput} onChange={e=>{const value=e.target.value;setColorNameInput(value);const suggestedColor=getColorHexFromName(value);if(suggestedColor)setColorHexInput(suggestedColor);}} placeholder="اسم اللون (مثال: أسود)" aria-label="اسم اللون؛ الدرجة تحدد تلقائيًا" className="min-w-0 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2" />
                                                         <input type="color" value={colorHexInput} onChange={e=>setColorHexInput(e.target.value)} className="w-full h-10 bg-zinc-900 rounded-lg" aria-label="لون العينة" />
-                                                        <button type="button" onClick={()=>{if(!colorNameInput.trim())return;setNewProduct(prev=>({...prev,colors:[...prev.colors,{name:colorNameInput.trim(),hex:colorHexInput,images:[]}]}));setAdminColorIndex(newProduct.colors.length);setColorNameInput('');}} className="px-3 rounded-lg bg-brandYellow text-black font-bold">إضافة</button>
+                                                        <button type="button" onClick={()=>{if(!colorNameInput.trim())return;setNewProduct(prev=>({...prev,colors:[...prev.colors,{name:colorNameInput.trim(),hex:colorHexInput,images:[]}]}));setAdminColorIndex(newProduct.colors.length);setColorNameInput('');}} className="px-3 rounded-lg bg-brandYellow text-black font-bold">إضافة اللون</button>
                                                     </div>
                                                     <div className="flex flex-wrap gap-2">{newProduct.colors.map((color,index)=><button type="button" key={`${color.name}-${index}`} onClick={()=>setAdminColorIndex(index)} className={`flex items-center gap-2 px-3 py-2 rounded-lg border ${adminColorIndex===index?'border-brandYellow bg-zinc-800':'border-zinc-700 bg-zinc-900'}`}><i className="w-4 h-4 rounded-full border border-white/30" style={{backgroundColor:color.hex}}></i>{color.name}<span className="text-zinc-500">({color.images.length})</span><span onClick={event=>{event.stopPropagation();setNewProduct(prev=>{const removed=prev.colors[index];return {...prev,colors:prev.colors.filter((_,i)=>i!==index),images:prev.images.filter(image=>!removed.images.includes(image))};});setAdminColorIndex(-1);}} className="text-red-400 px-1">×</span></button>)}</div>
                                                     <p className="text-[10px] text-zinc-500">{adminColorIndex>=0?`الصور التالية ستضاف للون ${newProduct.colors[adminColorIndex]?.name}.`:'اختر لونًا قبل رفع صوره؛ أو ارفع صورًا عامة للمنتج.'}</p>
