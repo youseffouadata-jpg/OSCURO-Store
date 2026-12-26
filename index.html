@@ -81,6 +81,12 @@
             display: inline-block;
             animation: ticker 25s linear infinite;
         }
+        .logo-marquee { height:34px; overflow:hidden; background:#0a0a0a; border-bottom:1px solid #262626; }
+        .logo-marquee-track { display:flex; width:max-content; height:100%; animation:logoMarquee 28s linear infinite; }
+        .logo-marquee-set { display:flex; align-items:center; gap:30px; padding-inline:15px; }
+        .logo-marquee-item { display:flex; align-items:center; gap:7px; color:#FFE600; font-size:12px; font-weight:900; letter-spacing:2px; }
+        .logo-marquee-item img { width:56px; height:25px; border-radius:4px; object-fit:cover; object-position:center; }
+        @keyframes logoMarquee { from { transform:translateX(0); } to { transform:translateX(-50%); } }
         @keyframes ticker {
             0% { transform: translate3d(100%, 0, 0); }
             100% { transform: translate3d(-100%, 0, 0); }
@@ -91,10 +97,12 @@
         @media (max-width: 640px) {
             input:not([type="checkbox"]):not([type="color"]):not([type="file"]), select, textarea { font-size: 16px !important; }
             .ticker { animation-duration: 32s; }
+            .logo-marquee-track { animation-duration:36s; }
             .glow-effect { animation: none; }
         }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+            .logo-marquee-track { animation:none !important; }
         }
         .label-field { min-width:0; border:1px solid #777; border-radius:3px; padding:3px 6px; }
         .label-caption { display:block; color:#555; font-size:9px; font-weight:700; }
@@ -393,8 +401,11 @@
             const [offerForm, setOfferForm] = useState(() => {
                 const localNow = new Date(Date.now() - new Date().getTimezoneOffset()*60000);
                 const localLater = new Date(localNow.getTime() + 7*24*60*60*1000);
-                return {name:'',enabled:true,scope:'all',category:categories[0] || '',productId:products[0]?.id || '',discountPercent:'10',finalPrice:'',startsAt:localNow.toISOString().slice(0,16),endsAt:localLater.toISOString().slice(0,16)};
+                return {name:'',code:'',enabled:true,scope:'all',category:categories[0] || '',productId:products[0]?.id || '',discountPercent:'10',finalPrice:'',startsAt:localNow.toISOString().slice(0,16),endsAt:localLater.toISOString().slice(0,16)};
             });
+            const [couponInput, setCouponInput] = useState('');
+            const [appliedCouponCode, setAppliedCouponCode] = useState('');
+            const [couponMessage, setCouponMessage] = useState('');
             const [bannerUploadIndex, setBannerUploadIndex] = useState(null);
             const [pricingClock, setPricingClock] = useState(Date.now());
 
@@ -459,6 +470,10 @@
                 const knownCity = (GOVERNORATE_CITIES[governorate] || []).includes(savedCity);
                 setShippingLabel(prev => ({...prev, orderId:String(order.id), recipientName:order.customer?.fullName || '', phone:order.customer?.phone || '', altPhone:order.customer?.altPhone || '', governorate, city:knownCity?savedCity:(savedCity?'__other__':''), cityOther:knownCity?'':savedCity, address:order.customer?.address || '', notes:order.customer?.notes || ''}));
             }, [selectedLabelOrderId, orders]);
+
+            useEffect(() => {
+                if (cart.length === 0) { setAppliedCouponCode(''); setCouponInput(''); setCouponMessage(''); }
+            }, [cart.length]);
 
             useEffect(() => {
                 localStorage.setItem('oscuro_shipping_print', JSON.stringify(shippingPrint));
@@ -833,12 +848,12 @@
             const resetOfferForm = () => {
                 const localNow = new Date(Date.now() - new Date().getTimezoneOffset()*60000);
                 const localLater = new Date(localNow.getTime() + 7*24*60*60*1000);
-                setOfferForm({name:'',enabled:true,scope:'all',category:categories[0] || '',productId:products[0]?.id || '',discountPercent:'10',finalPrice:'',startsAt:localNow.toISOString().slice(0,16),endsAt:localLater.toISOString().slice(0,16)});
+                setOfferForm({name:'',code:'',enabled:true,scope:'all',category:categories[0] || '',productId:products[0]?.id || '',discountPercent:'10',finalPrice:'',startsAt:localNow.toISOString().slice(0,16),endsAt:localLater.toISOString().slice(0,16)});
                 setEditingOfferId(null);
             };
 
             const startEditOffer = offer => {
-                setOfferForm({name:offer.name || '',enabled:Boolean(offer.enabled),scope:offer.scope || 'all',category:offer.category || categories[0] || '',productId:offer.productId || products[0]?.id || '',discountPercent:offer.discountPercent ?? '',finalPrice:offer.finalPrice ?? '',startsAt:offer.startsAt || '',endsAt:offer.endsAt || ''});
+                setOfferForm({name:offer.name || '',code:offer.code || '',enabled:Boolean(offer.enabled),scope:offer.scope || 'all',category:offer.category || categories[0] || '',productId:offer.productId || products[0]?.id || '',discountPercent:offer.discountPercent ?? '',finalPrice:offer.finalPrice ?? '',startsAt:offer.startsAt || '',endsAt:offer.endsAt || ''});
                 setEditingOfferId(offer.id); setAdminTab('offers');
             };
 
@@ -847,12 +862,17 @@
                 const startsAt = new Date(offerForm.startsAt).getTime();
                 const endsAt = new Date(offerForm.endsAt).getTime();
                 if (!offerForm.name.trim() || !Number.isFinite(startsAt) || !Number.isFinite(endsAt) || endsAt <= startsAt) { alert('أدخل اسم العرض وفترة صحيحة، ويجب أن يكون الانتهاء بعد البداية.'); return; }
+                const normalizedCode = (offerForm.code || '').replace(/\s+/g,'').toUpperCase();
+                if (offerForm.scope === 'coupon') {
+                    if (!/^[A-Z0-9_\-\u0600-\u06FF]{3,24}$/.test(normalizedCode)) { alert('اكتب كود خصم من 3 إلى 24 حرفًا أو رقمًا بدون مسافات.'); return; }
+                    if (offers.some(offer=>offer.scope==='coupon'&&String(offer.id)!==String(editingOfferId)&&(offer.code||'').replace(/\s+/g,'').toUpperCase()===normalizedCode)) { alert('كود الخصم ده مستخدم قبل كده. اختار كودًا مختلفًا.'); return; }
+                }
                 if (offerForm.scope === 'category' && !offerForm.category) { alert('اختر القسم الذي سيطبق عليه العرض.'); return; }
                 if (offerForm.scope === 'product') {
                     const product = products.find(item=>String(item.id)===String(offerForm.productId));
                     if (!product || !(Number(offerForm.finalPrice)>0 && Number(offerForm.finalPrice)<Number(product.price))) { alert('السعر بعد الخصم يجب أن يكون أكبر من صفر وأقل من السعر الأساسي للمنتج.'); return; }
                 } else if (!(Number(offerForm.discountPercent)>0 && Number(offerForm.discountPercent)<100)) { alert('حدد نسبة خصم أكبر من صفر وأقل من 100%.'); return; }
-                const campaign = {...offerForm,id:editingOfferId || `offer-${Date.now()}`,name:offerForm.name.trim(),discountPercent:Number(offerForm.discountPercent)||0,finalPrice:Number(offerForm.finalPrice)||null,createdAt:new Date().toISOString()};
+                const campaign = {...offerForm,id:editingOfferId || `offer-${Date.now()}`,name:offerForm.name.trim(),code:offerForm.scope==='coupon'?normalizedCode:'',discountPercent:Number(offerForm.discountPercent)||0,finalPrice:Number(offerForm.finalPrice)||null,createdAt:new Date().toISOString()};
                 setOffers(prev=>editingOfferId?prev.map(item=>item.id===editingOfferId?campaign:item):[campaign,...prev]);
                 resetOfferForm();
             };
@@ -908,9 +928,25 @@
                 setCart(cart.filter((_, i) => i !== index));
             };
 
-            const cartTotal = cart.reduce((sum, item) => sum + (item.product.price * item.qty), 0);
+            const cartSubtotal = cart.reduce((sum, item) => sum + (item.product.price * item.qty), 0);
+            const normalizedAppliedCoupon = appliedCouponCode.trim().replace(/\s+/g,'').toUpperCase();
+            const activeCoupon = offers.find(offer=>offer.scope==='coupon'&&offer.enabled&&(offer.code||'').replace(/\s+/g,'').toUpperCase()===normalizedAppliedCoupon&&new Date(offer.startsAt).getTime()<=pricingClock&&new Date(offer.endsAt).getTime()>=pricingClock);
+            const couponDiscount = activeCoupon ? Math.round(cartSubtotal * Number(activeCoupon.discountPercent || 0) / 100) : 0;
+            const cartTotal = Math.max(0, cartSubtotal - couponDiscount);
             const freeShippingThreshold = 1500;
             const remainingForFreeShipping = freeShippingThreshold - cartTotal;
+
+            const applyCoupon = () => {
+                const code = couponInput.trim().replace(/\s+/g,'').toUpperCase();
+                if (!code) { setCouponMessage('اكتب كود الخصم الأول.'); return; }
+                const now = Date.now();
+                const coupon = offers.find(offer=>offer.scope==='coupon'&&offer.enabled&&(offer.code||'').replace(/\s+/g,'').toUpperCase()===code&&new Date(offer.startsAt).getTime()<=now&&new Date(offer.endsAt).getTime()>=now);
+                if (!coupon) { setCouponMessage('الكود غير صحيح أو انتهت صلاحيته.'); return; }
+                setPricingClock(now);
+                setAppliedCouponCode(code);
+                setCouponInput(code);
+                setCouponMessage(`تم تطبيق كود الخصم ${code} بنجاح.`);
+            };
 
             const handleCheckoutSubmit = async (e) => {
                 e.preventDefault();
@@ -929,18 +965,20 @@
 
                 const orderCustomer = {...customerInfo, city:customerInfo.city === '__other__' ? customerInfo.cityOther.trim() : customerInfo.city};
                 delete orderCustomer.cityOther;
+                const orderItems = cart.map(item=>({...item}));
+                if (activeCoupon && orderItems.length) orderItems[0] = {...orderItems[0],appliedCoupon:{code:activeCoupon.code,discountPercent:Number(activeCoupon.discountPercent),discountAmount:couponDiscount}};
                 const newOrderObj = {
                     id: 'ORD-' + Math.floor(100000 + Math.random() * 900000),
                     date: new Date().toLocaleString('ar-EG'),
                     customer: orderCustomer,
-                    items: cart,
+                    items: orderItems,
                     total: cartTotal,
                     status: 'جديد'
                 };
 
                 if (supabaseClient) {
                     const { error } = await supabaseClient.from('orders').insert({
-                        id: newOrderObj.id, customer: orderCustomer, items: cart, total: cartTotal, status: 'جديد'
+                        id: newOrderObj.id, customer: orderCustomer, items: orderItems, total: cartTotal, status: 'جديد'
                     });
                     if (error) { alert(`تعذر إرسال الطلب. حاول مرة أخرى. ${error.message}`); return; }
                 }
@@ -1001,6 +1039,8 @@
 
             return (
                 <div className="min-h-screen flex flex-col bg-brandBlack text-white">
+
+                    <div className="logo-marquee" aria-label="شريط شعار OSCURO"><div className="logo-marquee-track" aria-hidden="true">{[0,1].map(copy=><div key={copy} className="logo-marquee-set">{[0,1,2,3,4,5].map(index=><div key={index} className="logo-marquee-item"><img src="/og-image.png" alt=""/><span>OSCURO</span></div>)}</div>)}</div></div>
 
                     {/* 1. TOP ANNOUNCEMENT TICKER BAR */}
                     {siteNotice.visible && siteNotice.text && <div className="bg-brandYellow text-black font-extrabold text-xs py-1.5 px-4 flex items-center justify-between z-50 shadow-md">
@@ -1354,10 +1394,11 @@
                                     </div>
                                 ) : adminTab === 'offers' ? (
                                     <section className="space-y-4">
-                                        <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black text-brandYellow">إنشاء وإدارة العروض</h2><p className="text-xs text-zinc-400 mt-1">حدد الفترة ونطاق العرض. الموقع يحسب السعر بعد الخصم ونسبته تلقائيًا.</p></div><button type="button" onClick={resetOfferForm} className="rounded-xl bg-brandYellow px-4 py-2.5 font-extrabold text-black">عرض جديد</button></div>
+                                        <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black text-brandYellow">إنشاء وإدارة العروض</h2><p className="mt-1 text-xs text-zinc-400">عروض تلقائية للمنتجات أو أكواد خصم يطبقها العميل من السلة.</p></div><button type="button" onClick={resetOfferForm} className="rounded-xl bg-brandYellow px-4 py-2.5 font-extrabold text-black">عرض جديد</button></div>
                                         <form onSubmit={saveOffer} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 rounded-2xl border border-zinc-800 bg-brandCard p-4 sm:p-6">
                                             <label className="text-xs text-zinc-300 sm:col-span-2">اسم العرض<input required value={offerForm.name} onChange={e=>setOfferForm(prev=>({...prev,name:e.target.value}))} placeholder="مثال: خصم نهاية الأسبوع" className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label>
-                                            <label className="text-xs text-zinc-300">نطاق التطبيق<select value={offerForm.scope} onChange={e=>setOfferForm(prev=>({...prev,scope:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"><option value="all">كل المنتجات</option><option value="category">قسم معين</option><option value="product">منتج معين</option></select></label>
+                                            <label className="text-xs text-zinc-300">نطاق التطبيق<select value={offerForm.scope} onChange={e=>setOfferForm(prev=>({...prev,scope:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"><option value="all">كل المنتجات</option><option value="category">قسم معين</option><option value="product">منتج معين</option><option value="coupon">كود خصم للعميل</option></select></label>
+                                            {offerForm.scope==='coupon'&&<label className="text-xs text-zinc-300">كود الخصم<input required dir="ltr" value={offerForm.code} onChange={e=>setOfferForm(prev=>({...prev,code:e.target.value}))} placeholder="WINTER15" maxLength={24} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 uppercase text-white"/><span className="mt-1 block text-[10px] text-zinc-500">من 3 إلى 24 حرف أو رقم، ويكتب العميل نفس الكود في السلة.</span></label>}
                                             {offerForm.scope==='category' && <label className="text-xs text-zinc-300">القسم<select value={offerForm.category} onChange={e=>setOfferForm(prev=>({...prev,category:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white">{categories.map(category=><option key={category} value={category}>{category}</option>)}</select></label>}
                                             {offerForm.scope==='product' && <label className="text-xs text-zinc-300 sm:col-span-2">المنتج<select value={offerForm.productId} onChange={e=>setOfferForm(prev=>({...prev,productId:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white">{products.map(product=><option key={product.id} value={product.id}>{product.title} — {product.price} ج.م</option>)}</select></label>}
                                             {offerForm.scope==='product' ? <div className="space-y-1"><label className="text-xs text-zinc-300">السعر بعد الخصم (ج.م)<input type="number" min="1" value={offerForm.finalPrice} onChange={e=>setOfferForm(prev=>({...prev,finalPrice:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label><p className="text-[11px] text-brandYellow">{(()=>{const item=products.find(product=>String(product.id)===String(offerForm.productId));const base=Number(item?.price)||0;const final=Number(offerForm.finalPrice)||0;return base>final&&final>0?`خصم ${Math.round((base-final)/base*100)}% تلقائيًا من ${base} ج.م`:'';})()}</p></div> : <label className="text-xs text-zinc-300">نسبة الخصم (%)<input type="number" min="1" max="99" value={offerForm.discountPercent} onChange={e=>setOfferForm(prev=>({...prev,discountPercent:e.target.value}))} className="mt-1 w-full rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-white"/></label>}
@@ -1366,7 +1407,7 @@
                                             <label className="flex items-center gap-2 self-end rounded-xl border border-zinc-800 bg-zinc-900 p-3 text-xs text-zinc-200"><input type="checkbox" checked={offerForm.enabled} onChange={e=>setOfferForm(prev=>({...prev,enabled:e.target.checked}))} className="h-5 w-5 accent-yellow-400"/>تفعيل العرض ضمن الفترة المحددة</label>
                                             <div className="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-3"><button type="submit" className="rounded-xl bg-brandYellow px-5 py-3 font-extrabold text-black">{editingOfferId?'حفظ التعديلات':'إنشاء العرض'}</button>{editingOfferId&&<button type="button" onClick={resetOfferForm} className="rounded-xl border border-zinc-700 px-5 py-3 text-zinc-300">إلغاء التعديل</button>}</div>
                                         </form>
-                                        <div className="space-y-3">{offers.length===0?<p className="rounded-2xl border border-zinc-800 bg-brandCard p-6 text-center text-sm text-zinc-400">مافيش عروض مضافة لسه.</p>:offers.map(offer=><article key={offer.id} className="flex flex-col gap-3 rounded-2xl border border-zinc-800 bg-brandCard p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><b className="text-white">{offer.name}</b><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${offer.enabled?'bg-green-950 text-green-300':'bg-zinc-800 text-zinc-400'}`}>{offer.enabled?'مفعّل':'متوقف'}</span></div><p className="mt-1 text-xs text-zinc-400">{offer.scope==='all'?'كل المنتجات':offer.scope==='category'?`قسم ${offer.category}`:`منتج: ${products.find(product=>String(product.id)===String(offer.productId))?.title || 'غير متاح'}`} · {offer.scope==='product'?`سعر بعد الخصم ${offer.finalPrice} ج.م`:`خصم ${offer.discountPercent}%`}</p><p className="mt-1 text-[10px] text-zinc-500">من {new Date(offer.startsAt).toLocaleString('ar-EG')} إلى {new Date(offer.endsAt).toLocaleString('ar-EG')}</p></div><div className="flex flex-wrap gap-2"><button onClick={()=>toggleCampaign(offer.id)} className="rounded-lg border border-zinc-700 px-3 py-2 text-xs">{offer.enabled?'إيقاف':'تفعيل'}</button><button onClick={()=>startEditOffer(offer)} className="rounded-lg border border-brandYellow/50 px-3 py-2 text-xs text-brandYellow">تعديل</button><button onClick={()=>deleteCampaign(offer.id)} className="rounded-lg border border-red-900 px-3 py-2 text-xs text-red-300">حذف</button></div></article>)}</div>
+                                        <div className="space-y-3">{offers.length===0?<p className="rounded-2xl border border-zinc-800 bg-brandCard p-6 text-center text-sm text-zinc-400">مافيش عروض مضافة لسه.</p>:offers.map(offer=><article key={offer.id} className="flex flex-col gap-3 rounded-2xl border border-zinc-800 bg-brandCard p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><b className="text-white">{offer.name}</b><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${offer.enabled?'bg-green-950 text-green-300':'bg-zinc-800 text-zinc-400'}`}>{offer.enabled?'مفعّل':'متوقف'}</span></div><p className="mt-1 text-xs text-zinc-400">{offer.scope==='all'?'كل المنتجات':offer.scope==='coupon'?`كود خصم: ${offer.code}`:offer.scope==='category'?`قسم ${offer.category}`:`منتج: ${products.find(product=>String(product.id)===String(offer.productId))?.title || 'غير متاح'}`} · {offer.scope==='product'?`سعر بعد الخصم ${offer.finalPrice} ج.م`:`خصم ${offer.discountPercent}%`}</p><p className="mt-1 text-[10px] text-zinc-500">من {new Date(offer.startsAt).toLocaleString('ar-EG')} إلى {new Date(offer.endsAt).toLocaleString('ar-EG')}</p></div><div className="flex flex-wrap gap-2"><button onClick={()=>toggleCampaign(offer.id)} className="rounded-lg border border-zinc-700 px-3 py-2 text-xs">{offer.enabled?'إيقاف':'تفعيل'}</button><button onClick={()=>startEditOffer(offer)} className="rounded-lg border border-brandYellow/50 px-3 py-2 text-xs text-brandYellow">تعديل</button><button onClick={()=>deleteCampaign(offer.id)} className="rounded-lg border border-red-900 px-3 py-2 text-xs text-red-300">حذف</button></div></article>)}</div>
                                     </section>
                                 ) : adminTab === 'shipping' ? (
                                     <section className="grid gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(320px,.9fr)]">
@@ -1468,6 +1509,7 @@
                                                             ))}
                                                         </div>
 
+                                                        {(()=>{const coupon=ord.items.find(item=>item.appliedCoupon)?.appliedCoupon;return coupon?<div className="flex justify-between gap-2 text-xs font-bold text-green-400"><span>كود الخصم {coupon.code} ({coupon.discountPercent}%)</span><span>−{coupon.discountAmount} ج.م</span></div>:null;})()}
                                                         <div className="flex justify-between items-center text-sm font-extrabold pt-2">
                                                             <span>الإجمالي:</span>
                                                             <span className="text-brandYellow text-base">{ord.total} ج.م</span>
@@ -1909,6 +1951,8 @@
                                         )}
                                     </div>
 
+                                    {cart.length>0&&<div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-3"><label className="block text-xs font-bold text-zinc-300" htmlFor="cart-coupon">عندك كود خصم؟</label><div className="mt-2 flex gap-2"><input id="cart-coupon" dir="ltr" value={couponInput} onChange={e=>{setCouponInput(e.target.value);setCouponMessage('');if(appliedCouponCode)setAppliedCouponCode('');}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();applyCoupon();}}} placeholder="مثال: WINTER15" className="min-w-0 flex-1 rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm uppercase text-white"/><button type="button" onClick={applyCoupon} className="shrink-0 rounded-xl bg-brandYellow px-4 py-2.5 text-xs font-extrabold text-black">تطبيق</button></div>{couponMessage&&<p className={`mt-2 text-[11px] ${activeCoupon?'text-green-400':'text-red-300'}`}>{couponMessage}</p>}{activeCoupon&&<button type="button" onClick={()=>{setAppliedCouponCode('');setCouponInput('');setCouponMessage('');}} className="mt-1 text-[11px] text-zinc-400 underline">إزالة الكود</button>}</div>}
+
                                     {/* Cart Items List */}
                                     <div className="divide-y divide-zinc-800/60 max-h-[50vh] overflow-y-auto custom-scrollbar pr-1">
                                         {cart.length === 0 ? (
@@ -1938,8 +1982,9 @@
 
                                 {cart.length > 0 && (
                                     <div className="border-t border-zinc-800 pt-4 space-y-3">
+                                        {activeCoupon&&<><div className="flex justify-between text-xs text-zinc-400"><span>المجموع قبل الخصم</span><span>{cartSubtotal} ج.م</span></div><div className="flex justify-between text-xs text-green-400"><span>خصم الكود {activeCoupon.code}</span><span>−{couponDiscount} ج.م ({activeCoupon.discountPercent}%)</span></div></>}
                                         <div className="flex justify-between items-center text-xs">
-                                            <span className="text-zinc-400">إجمالي المنتجات:</span>
+                                            <span className="text-zinc-400">{activeCoupon?'الإجمالي بعد الخصم:':'إجمالي المنتجات:'}</span>
                                             <span className="text-brandYellow font-black text-lg">{cartTotal} ج.م</span>
                                         </div>
                                         <button 
