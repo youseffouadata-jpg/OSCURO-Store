@@ -366,6 +366,7 @@
             const [cart, setCart] = useState([]);
             const [isCartOpen, setIsCartOpen] = useState(false);
             const [selectedProduct, setSelectedProduct] = useState(null);
+            const [selectedSize, setSelectedSize] = useState('');
             const [activeCategory, setActiveCategory] = useState('الكل');
             const [activeSlide, setActiveSlide] = useState(0);
 
@@ -974,6 +975,14 @@
                     setCart([...cart, { product:pricedProduct, size: sizeToUse, color:colorToUse, qty: 1 }]);
                 }
                 setIsCartOpen(true);
+            };
+
+            const openProduct = (product, fromSearch = false) => {
+                setSelectedProduct(product);
+                setSelectedColorIndex(0);
+                setSelectedImageIndex(0);
+                setSelectedSize('');
+                if (fromSearch) setIsSearchOpen(false);
             };
 
             const updateCartQty = (index, delta) => {
@@ -1728,7 +1737,7 @@
                                                         className="group bg-brandCard rounded-3xl border border-brandBorder hover:border-brandYellow/70 transition duration-300 overflow-hidden flex flex-col justify-between shadow-xl"
                                                     >
                                                         {/* Image Section */}
-                                                        <div className="relative aspect-[4/5] bg-zinc-900 overflow-hidden cursor-pointer" onClick={() => {setSelectedProduct(p);setSelectedColorIndex(0);setSelectedImageIndex(0);}}>
+                                                        <div className="relative aspect-[4/5] bg-zinc-900 overflow-hidden cursor-pointer" onClick={() => openProduct(p)}>
                                                             <img 
                                                                 src={p.images[0]} 
                                                                 alt={p.title} 
@@ -1767,7 +1776,7 @@
                                                                 <button 
                                                                     onClick={(e) => {
                                                                         e.stopPropagation();
-                                                                        setSelectedProduct(p); setSelectedColorIndex(0); setSelectedImageIndex(0);
+                                                                        openProduct(p);
                                                                     }}
                                                                     className="bg-black/90 hover:bg-black text-brandYellow text-xs font-bold py-2.5 px-4 rounded-xl border border-brandYellow/40 backdrop-blur-md flex items-center gap-2 shadow-2xl"
                                                                 >
@@ -1782,7 +1791,7 @@
                                                             <div>
                                                                 <span className="text-[10px] text-zinc-400 font-bold uppercase">{p.category}</span>
                                                                 <h3 
-                                                                    onClick={() => {setSelectedProduct(p);setSelectedColorIndex(0);setSelectedImageIndex(0);}}
+                                                                    onClick={() => openProduct(p)}
                                                                     className="font-bold text-white text-sm hover:text-brandYellow transition cursor-pointer line-clamp-1 mt-0.5"
                                                                 >
                                                                     {p.title}
@@ -1809,7 +1818,7 @@
                                                                 </div>
 
                                                                 <button 
-                                                                    onClick={() => addToCart(p)}
+                                                                    onClick={() => openProduct(p)}
                                                                     className="bg-brandYellow hover:bg-yellow-400 text-black font-extrabold px-3.5 py-2 rounded-xl transition text-xs flex items-center gap-1.5 shadow-md shadow-brandYellow/10"
                                                                 >
                                                                     <Icon name="shoppingBag" className="w-3.5 h-3.5" />
@@ -1849,7 +1858,7 @@
                                 {searchQuery && (
                                     <div className="max-h-60 overflow-y-auto space-y-2 custom-scrollbar">
                                         {filteredProducts.map(p => { const pricing=getProductPricing(p); return (
-                                            <div key={p.id} onClick={() => {setSelectedProduct(p);setSelectedColorIndex(0);setSelectedImageIndex(0);setIsSearchOpen(false);}} className="p-3 bg-zinc-900 hover:bg-zinc-800 rounded-xl flex items-center justify-between cursor-pointer border border-zinc-800">
+                                            <div key={p.id} onClick={() => openProduct(p,true)} className="p-3 bg-zinc-900 hover:bg-zinc-800 rounded-xl flex items-center justify-between cursor-pointer border border-zinc-800">
                                                 <div className="flex items-center gap-3"><img src={p.images[0]} className="w-10 h-10 object-cover rounded-lg" alt=""/><div><p className="text-xs font-bold text-white">{p.title}</p><span className="text-[10px] text-zinc-400">{p.category}</span></div></div>
                                                 <span className="text-brandYellow font-extrabold text-xs">{pricing.price} ج.م</span>
                                             </div>
@@ -1959,8 +1968,10 @@
                                                         {selectedProduct.sizes.map(sz => (
                                                             <button 
                                                                 key={sz}
-                                                                onClick={() => addToCart(selectedProduct, sz, selectedProductColor?.name || null)}
-                                                                className="px-3.5 py-1.5 bg-zinc-900 hover:bg-brandYellow hover:text-black border border-zinc-800 rounded-xl text-xs font-bold text-white transition"
+                                                                type="button"
+                                                                aria-pressed={selectedSize===sz}
+                                                                onClick={() => setSelectedSize(sz)}
+                                                                className={`px-3.5 py-1.5 border rounded-xl text-xs font-bold transition ${selectedSize===sz?'border-brandYellow bg-brandYellow text-black':'border-zinc-800 bg-zinc-900 text-white hover:border-brandYellow'}`}
                                                             >
                                                                 <span className="block">{sz}</span>
                                                                 {selectedProduct.sizeChart?.[sz] && <span className="block text-[9px] opacity-70 mt-1">{selectedProduct.sizeChart[sz].chest ? `صدر ${selectedProduct.sizeChart[sz].chest}` : selectedProduct.sizeChart[sz].waist ? `وسط ${selectedProduct.sizeChart[sz].waist}` : ''}{selectedProduct.sizeChart[sz].length ? ` · طول ${selectedProduct.sizeChart[sz].length}` : ''} سم</span>}
@@ -1973,13 +1984,15 @@
 
                                         <button 
                                             onClick={() => {
-                                                addToCart(selectedProduct, null, selectedProductColor?.name || null);
+                                                if (selectedProduct.sizes?.length && !selectedSize) { alert('اختار المقاس الأول قبل الإضافة للسلة.'); return; }
+                                                if (selectedProduct.colors?.length && !selectedProductColor) { alert('اختار اللون الأول قبل الإضافة للسلة.'); return; }
+                                                addToCart(selectedProduct, selectedSize || null, selectedProductColor?.name || null);
                                                 setSelectedProduct(null);
                                             }}
                                             className="w-full bg-brandYellow hover:bg-yellow-400 text-black font-extrabold py-3.5 rounded-xl transition text-sm flex items-center justify-center gap-2 shadow-lg shadow-brandYellow/10"
                                         >
                                             <Icon name="shoppingBag" className="w-5 h-5" />
-                                            إضافة إلى سلة الشراء
+                                            {selectedSize?`إضافة للسلة — ${selectedSize}${selectedProductColor?` / ${selectedProductColor.name}`:''}`:'اختر اللون والمقاس قبل الإضافة'}
                                         </button>
                                     </div>
                                 </div>
