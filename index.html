@@ -3,20 +3,27 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>OSCURO | متجر ملابس شتوية</title>
-    <meta name="description" content="OSCURO متجر ملابس شتوية. اكتشف تشكيلات الهوديز والجاكيتات والبلوفرات والبناطيل الشتوية." />
+    <title>OSCURO</title>
+    <meta name="description" content="OSCURO" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="OSCURO" />
-    <meta property="og:title" content="OSCURO | متجر ملابس شتوية" />
-    <meta property="og:description" content="تشكيلات OSCURO من الهوديز والجاكيتات والبلوفرات والبناطيل الشتوية." />
+    <meta property="og:title" content="OSCURO" />
+    <meta property="og:description" content="OSCURO" />
     <meta property="og:url" content="https://oscuro-store.vercel.app/" />
-    <meta property="og:image" content="https://oscuro-store.vercel.app/og-image.png" />
-    <meta property="og:image:type" content="image/png" />
-    <meta property="og:image:width" content="640" />
-    <meta property="og:image:height" content="640" />
+    <meta property="og:image" content="https://oscuro-store.vercel.app/og-image.jpg" />
+    <meta property="og:image:secure_url" content="https://oscuro-store.vercel.app/og-image.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="956" />
+    <meta property="og:image:height" content="1280" />
     <meta property="og:image:alt" content="شعار OSCURO" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="https://oscuro-store.vercel.app/og-image.png" />
+    <meta name="twitter:title" content="OSCURO" />
+    <meta name="twitter:description" content="OSCURO" />
+    <meta name="twitter:image" content="https://oscuro-store.vercel.app/og-image.jpg" />
+    <link rel="preconnect" href="https://btglbvwnmwbjoedcipwa.supabase.co" crossorigin>
+    <link rel="preconnect" href="https://cdn.tailwindcss.com">
+    <link rel="preconnect" href="https://unpkg.com">
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
@@ -45,8 +52,6 @@
     <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
     <style>
         body {
@@ -485,6 +490,7 @@
             const barcodeRef = useRef(null);
             const previewRef = useRef(null);
             const [qrDataUrl, setQrDataUrl] = useState('');
+            const [shippingLibrariesReady, setShippingLibrariesReady] = useState(false);
 
             // Auto Banner Slider Loop
             useEffect(() => {
@@ -513,6 +519,35 @@
             }, [cart.length]);
 
             useEffect(() => {
+                if (!isAdmin || adminTab !== 'shipping') return;
+                let cancelled = false;
+                const loadScript = (src, globalName) => {
+                    if (window[globalName]) return Promise.resolve();
+                    return new Promise((resolve, reject) => {
+                        const existing = Array.from(document.scripts).find(script => script.src === src);
+                        if (existing) {
+                            existing.addEventListener('load', resolve, {once:true});
+                            existing.addEventListener('error', reject, {once:true});
+                            return;
+                        }
+                        const script = document.createElement('script');
+                        script.src = src;
+                        script.async = true;
+                        script.crossOrigin = 'anonymous';
+                        script.onload = resolve;
+                        script.onerror = reject;
+                        document.head.appendChild(script);
+                    });
+                };
+                Promise.all([
+                    loadScript('https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js', 'JsBarcode'),
+                    loadScript('https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js', 'QRCode')
+                ]).then(() => { if (!cancelled) setShippingLibrariesReady(true); })
+                    .catch(error => console.error('تعذر تحميل أدوات طباعة الشحن', error));
+                return () => { cancelled = true; };
+            }, [isAdmin, adminTab]);
+
+            useEffect(() => {
                 localStorage.setItem('oscuro_shipping_print', JSON.stringify(shippingPrint));
                 const value = shippingPrint.barcodeValue.trim() || shippingLabel.trackingCode.trim() || shippingLabel.orderId.trim();
                 if (shippingPrint.mode === 'barcode' || shippingPrint.mode === 'shipping') {
@@ -526,7 +561,7 @@
                     if (qrValue) window.QRCode.toDataURL(qrValue, {width:150,margin:1,errorCorrectionLevel:'M'}).then(setQrDataUrl).catch(()=>setQrDataUrl(''));
                     else setQrDataUrl('');
                 }
-            }, [shippingPrint, shippingLabel.orderId, shippingLabel.trackingCode]);
+            }, [shippingPrint, shippingLabel.orderId, shippingLabel.trackingCode, shippingLibrariesReady]);
 
             const printShippingPreview = () => {
                 if (shippingPrint.mode === 'shipping' && (!shippingLabel.recipientName.trim() || !shippingLabel.phone.trim() || !shippingLabel.governorate || !shippingLabel.city || (shippingLabel.city === '__other__' && !shippingLabel.cityOther.trim()) || !shippingLabel.address.trim())) {
@@ -579,7 +614,7 @@
                 if (!supabaseClient) return;
                 try {
                     const [productResult, sectionResult, settingsResult] = await Promise.all([
-                        includeProducts ? supabaseClient.from('products').select('*').eq('is_active', true).order('created_at', { ascending: false }) : Promise.resolve(null),
+                        includeProducts ? supabaseClient.from('products').select('id,title,price,old_price,category,sizes,description,images,is_new,colors,size_chart,usage_note').eq('is_active', true).order('created_at', { ascending: false }) : Promise.resolve(null),
                         supabaseClient.from('site_sections').select('id,visible'),
                         supabaseClient.from('store_settings').select('settings').eq('id', 'main').maybeSingle()
                     ]);
@@ -614,7 +649,7 @@
                 const role = adminRecord ? 'admin' : 'customer';
                 setCurrentUser({ id: authUser.id, name: authUser.user_metadata?.full_name || authUser.email, email: authUser.email, role });
                 if (role === 'admin') {
-                    let { data: productRows } = await supabaseClient.from('products').select('*').eq('is_active', true).order('created_at', { ascending: false });
+                    let { data: productRows } = await supabaseClient.from('products').select('id,title,price,old_price,category,sizes,description,images,is_new,colors,size_chart,usage_note').eq('is_active', true).order('created_at', { ascending: false });
                     if (productRows && productRows.length === 0) {
                         const legacyProducts = products.length ? products : INITIAL_PRODUCTS;
                         const seedRows = [];
@@ -648,7 +683,7 @@
 
             useEffect(() => {
                 if (!supabaseClient) return;
-                const initialLoadGuard = setTimeout(() => setRemoteDataReady(true), 8000);
+                const initialLoadGuard = setTimeout(() => setRemoteDataReady(true), 3500);
                 refreshPublicData().finally(() => clearTimeout(initialLoadGuard));
                 const refreshWhenVisible = () => { if (document.visibilityState === 'visible') refreshPublicData(); };
                 window.addEventListener('focus', refreshPublicData);
@@ -671,7 +706,7 @@
 
             // Save to local storage
             useEffect(() => {
-                if (!supabaseClient) localStorage.setItem('oscuro_products_v2', JSON.stringify(products));
+                localStorage.setItem('oscuro_products_v2', JSON.stringify(products));
             }, [products]);
 
             useEffect(() => {
@@ -1784,6 +1819,8 @@
                                                             <img 
                                                                 src={p.images[0]} 
                                                                 alt={p.title} 
+                                                                loading="lazy"
+                                                                decoding="async"
                                                                 className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
                                                             />
 
