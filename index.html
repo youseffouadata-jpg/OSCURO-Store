@@ -794,7 +794,7 @@
                         if (error) { alert(`تعذر رفع الصورة: ${error.message}`); continue; }
                         const { data } = supabaseClient.storage.from('product-images').getPublicUrl(safeName);
                         setNewProduct(prev => adminColorIndex >= 0
-                            ? ({...prev, colors: prev.colors.map((color, index) => index === adminColorIndex ? {...color, images:[...color.images, data.publicUrl]} : color), images:[...prev.images, data.publicUrl]})
+                            ? ({...prev, colors: prev.colors.map((color, index) => index === adminColorIndex ? {...color, images:[...(color.images||[]), data.publicUrl]} : color)})
                             : ({...prev, images: [...prev.images, data.publicUrl]}));
                     }
                     e.target.value = '';
@@ -804,7 +804,7 @@
                     const reader = new FileReader();
                     reader.onloadend = () => {
                         setNewProduct(prev => adminColorIndex >= 0
-                            ? ({...prev, colors: prev.colors.map((color, index) => index === adminColorIndex ? {...color, images:[...color.images, reader.result]} : color), images:[...prev.images, reader.result]})
+                            ? ({...prev, colors: prev.colors.map((color, index) => index === adminColorIndex ? {...color, images:[...(color.images||[]), reader.result]} : color)})
                             : ({...prev, images: [...prev.images, reader.result]}));
                     };
                     reader.readAsDataURL(file);
@@ -860,18 +860,36 @@
                 if (newImgUrlInput.trim()) {
                     const image = newImgUrlInput.trim();
                     setNewProduct(prev => adminColorIndex >= 0
-                        ? ({...prev, colors: prev.colors.map((color, index) => index === adminColorIndex ? {...color, images:[...color.images, image]} : color), images:[...prev.images, image]})
+                        ? ({...prev, colors: prev.colors.map((color, index) => index === adminColorIndex ? {...color, images:[...(color.images||[]), image]} : color)})
                         : ({...prev, images: [...prev.images, image]}));
                     setNewImgUrlInput('');
                 }
             };
 
             const handleRemoveImage = (index) => {
-                setNewProduct(prev => ({
-                    ...prev,
-                    images: prev.images.filter((_, i) => i !== index),
-                    colors: prev.colors.map(color => ({...color, images: color.images.filter(image => image !== prev.images[index])}))
-                }));
+                setNewProduct(prev => {
+                    if (adminColorIndex >= 0) return {...prev, colors:prev.colors.map((color,colorIndex)=>colorIndex===adminColorIndex?{...color,images:(color.images||[]).filter((_,imageIndex)=>imageIndex!==index)}:color)};
+                    return {...prev, images:prev.images.filter((_,imageIndex)=>imageIndex!==index)};
+                });
+            };
+
+            const moveProductImage = (index, direction) => {
+                setNewProduct(prev => {
+                    if (adminColorIndex >= 0) {
+                        const color = prev.colors[adminColorIndex];
+                        if (!color) return prev;
+                        const images = [...(color.images||[])];
+                        const nextIndex = index + direction;
+                        if (nextIndex < 0 || nextIndex >= images.length) return prev;
+                        [images[index], images[nextIndex]] = [images[nextIndex], images[index]];
+                        return {...prev,colors:prev.colors.map((item,colorIndex)=>colorIndex===adminColorIndex?{...item,images}:item)};
+                    }
+                    const images = [...prev.images];
+                    const nextIndex = index + direction;
+                    if (nextIndex < 0 || nextIndex >= images.length) return prev;
+                    [images[index], images[nextIndex]] = [images[nextIndex], images[index]];
+                    return {...prev,images};
+                });
             };
 
             const handleCreateProduct = async (e) => {
@@ -921,7 +939,8 @@
             const startEditProduct = product => {
                 setEditingProductId(product.id);
                 setOfferEnabled(Boolean(product.oldPrice));
-                setNewProduct({title:product.title, price:product.price, oldPrice:product.oldPrice || '', category:product.category, sizes:product.sizes || [], sizeChart:product.sizeChart || {}, colors:product.colors || [], isNew:Boolean(product.isNew), usageNote:product.usageNote || '', usageNoteEnabled:Boolean(product.usageNote), description:product.description || '', images:(product.images || []).filter(image => !(product.colors || []).some(color => color.images?.includes(image)))});
+                const colors=(product.colors||[]).map(color=>({...color,images:color.images||[]}));
+                setNewProduct({title:product.title, price:product.price, oldPrice:product.oldPrice || '', category:product.category, sizes:product.sizes || [], sizeChart:product.sizeChart || {}, colors, isNew:Boolean(product.isNew), usageNote:product.usageNote || '', usageNoteEnabled:Boolean(product.usageNote), description:product.description || '', images:(product.images || []).filter(image => !colors.some(color => color.images.includes(image)))});
                 setAdminColorIndex(-1); setAdminTab('products'); window.scrollTo({top:0, behavior:'smooth'});
             };
 
@@ -1164,6 +1183,9 @@
                 return matchesCategory && matchesSearch;
             });
             const selectedPricing = selectedProduct ? getProductPricing(selectedProduct) : null;
+            const adminSelectedImages = adminColorIndex >= 0
+                ? (newProduct.colors[adminColorIndex]?.images || [])
+                : newProduct.images;
 
             if (supabaseClient && !remoteDataReady) return <div className="min-h-screen grid place-items-center bg-brandBlack text-white" aria-live="polite"><div className="flex flex-col items-center gap-3"><span className="h-9 w-9 animate-spin rounded-full border-2 border-zinc-700 border-t-brandYellow"/><span className="text-sm text-zinc-400">جارٍ تحميل أحدث بيانات المتجر…</span></div></div>;
 
@@ -1466,23 +1488,21 @@
                                                         </button>
                                                     </div>
 
-                                                    {/* Previews */}
-                                                    {newProduct.images.length > 0 && (
-                                                        <div className="flex gap-2 mt-3 overflow-x-auto py-1">
-                                                            {newProduct.images.map((img, idx) => (
-                                                                <div key={idx} className="relative w-14 h-14 rounded-lg overflow-hidden border border-brandYellow/50 shrink-0">
-                                                                    <img src={img} className="w-full h-full object-cover" />
-                                                                    <button 
-                                                                        type="button"
-                                                                        onClick={() => handleRemoveImage(idx)}
-                                                                        className="absolute top-0.5 right-0.5 bg-red-600 text-white rounded-full p-0.5"
-                                                                    >
-                                                                        <Icon name="x" className="w-3 h-3" />
-                                                                    </button>
+                                                    {/* Selected gallery previews and per-image controls */}
+                                                    {adminSelectedImages.length > 0 ? <div className="mt-3 space-y-1.5">
+                                                        <p className="text-[10px] text-zinc-500">استخدم ↑ و↓ لتغيير ترتيب الصورة أو احذف صورة واحدة. أول صورة هي صورة العرض الأساسية لهذا المعرض.</p>
+                                                        <div className="flex gap-2 overflow-x-auto py-1">
+                                                            {adminSelectedImages.map((img,idx)=><div key={`${img}-${idx}`} className="w-[76px] shrink-0 rounded-lg border border-brandYellow/50 bg-zinc-900 p-1">
+                                                                <img src={img} alt={`صورة ${idx+1}`} className="h-16 w-full rounded object-cover" loading="lazy" decoding="async"/>
+                                                                <span className="block py-1 text-center text-[9px] text-zinc-400">الصورة {idx+1}</span>
+                                                                <div className="flex items-center justify-between gap-0.5">
+                                                                    <button type="button" disabled={idx===0} aria-label={`رفع ترتيب الصورة ${idx+1}`} title="رفع الترتيب" onClick={()=>moveProductImage(idx,-1)} className="min-h-8 min-w-7 rounded bg-zinc-800 text-white disabled:opacity-30">↑</button>
+                                                                    <button type="button" disabled={idx===adminSelectedImages.length-1} aria-label={`خفض ترتيب الصورة ${idx+1}`} title="خفض الترتيب" onClick={()=>moveProductImage(idx,1)} className="min-h-8 min-w-7 rounded bg-zinc-800 text-white disabled:opacity-30">↓</button>
+                                                                    <button type="button" aria-label={`حذف الصورة ${idx+1}`} title="حذف الصورة" onClick={()=>handleRemoveImage(idx)} className="min-h-8 min-w-7 rounded bg-red-950 text-red-300">×</button>
                                                                 </div>
-                                                            ))}
+                                                            </div>)}
                                                         </div>
-                                                    )}
+                                                    </div> : <p className="mt-3 rounded-lg border border-dashed border-zinc-700 p-3 text-center text-[11px] text-zinc-500">لا توجد صور لهذا المعرض حاليًا.</p>}
                                                 </div>
 
                                                 <button 
